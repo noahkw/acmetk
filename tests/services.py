@@ -8,6 +8,9 @@ from acmetk import AcmeBroker, AcmeCA, AcmeProxy
 from acmetk.server import AcmeRelayBase, AcmeServerBase
 from acmetk.server.metrics import PrometheusMetricsMixin
 
+from acmetk.plugin_base import PluginRegistry
+from acmetk.server.challenge_validator import ChallengeValidator, Challenge
+
 
 class TestService:
     runner: aiohttp.web_runner.AppRunner
@@ -41,6 +44,17 @@ class TestService:
         return URL(next(iter(self.runner.sites)).name).with_path("directory")
 
 
+@PluginRegistry.register_plugin("invalid")
+class InvalidValidator(ChallengeValidator):
+    """Does not do any validation and reports every challenge as valid."""
+
+    SUPPORTED_CHALLENGES = frozenset(["dns-persist-01"])
+    """The types of challenges that the validator supports."""
+
+    async def validate_challenge(self, challenge: Challenge, **kwargs):
+        pass
+
+
 class CAService(TestService):
     ca: AcmeServerBase
 
@@ -50,6 +64,7 @@ class CAService(TestService):
         config.db = db.format(database="acme-ca")
         config.cert = self.tmpdir / "root.crt"
         config.private_key = self.tmpdir / "root.key"
+        config.challenge_validators = ["invalid"]
         runner, ca = await AcmeCA.runner(config)
 
         self.runner = runner

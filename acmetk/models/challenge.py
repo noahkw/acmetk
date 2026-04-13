@@ -52,6 +52,8 @@ class ChallengeType(str, enum.Enum):
     """https://www.rfc-editor.org/rfc/rfc8823.html"""
     DNS_ACCOUNT_01 = "dns-account-01"
     """https://www.ietf.org/archive/id/draft-ietf-acme-dns-account-label-00.html"""
+    DNS_PERSIST_01 = "dns-persist-01"
+    """https://datatracker.ietf.org/doc/html/draft-ietf-acme-dns-persist-01"""
 
 
 ChallengeValidationMethod: dict["IdentifierType", frozenset[ChallengeType]] = {
@@ -59,6 +61,7 @@ ChallengeValidationMethod: dict["IdentifierType", frozenset[ChallengeType]] = {
         [
             ChallengeType.HTTP_01,
             ChallengeType.DNS_01,
+            ChallengeType.DNS_PERSIST_01,
             ChallengeType.TLS_ALPN_01,
         ]
     ),

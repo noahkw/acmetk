@@ -317,3 +317,29 @@ except ImportError:
 
         def validation(self, account_key: JWK, **kwargs: typing.Any):
             pass
+
+
+try:
+    from acme.challenges import DNSPERSIST01
+except ImportError:
+    from josepy import JWK
+    import josepy as jose
+
+    @ChallengeResponse.register
+    class DNSPERSIST01Response(ChallengeResponse):
+        """ACME dns-persist-01 challenge response."""
+
+        typ = "dns-persist-01"
+
+    @Challenge.register  # pylint: disable=too-many-ancestors
+    class DNSPERSIST01(Challenge):
+        """ACME dns-persist-01 challenge."""
+
+        response_cls = DNSPERSIST01Response
+        typ = response_cls.typ
+
+        issuer_domain_names: list[str] = jose.field("issuer-domain-names")
+        url: str = jose.field("url")
+
+        def validation(self, account_key: JWK, **kwargs: typing.Any):
+            pass
