@@ -338,8 +338,9 @@ except ImportError:
         response_cls = DNSPERSIST01Response
         typ = response_cls.typ
 
-        issuer_domain_names: list[str] = jose.field("issuer-domain-names")
         url: str = jose.field("url")
+
+        issuer_domain_names: list[str] = jose.field("issuer-domain-names")
 
         def validation(self, account_key: JWK, **kwargs: typing.Any):
             pass

@@ -31,6 +31,11 @@ class ChallengeSolver(abc.ABC):
     def __init__(self, cfg: Config, **kwargs):
         super().__init__(**kwargs)
 
+    async def possible_challenge(
+        self, identifier: acme.messages.Identifier, challenge: acme.messages.ChallengeBody
+    ) -> bool:
+        return challenge.chall.typ in self.SUPPORTED_CHALLENGES
+
     @abc.abstractmethod
     async def complete_challenge(
         self,

@@ -138,7 +138,7 @@ class AcmeClient:
         self._nonces = set()
         self._account = None
 
-        self._challenge_solvers = {}
+        self._challenge_solvers: dict[ChallengeType, ChallengeSolver] = dict()
         self.eab_credentials = (cfg.kid, cfg.hmac_key)
 
         solver_cfg = cfg.challenge_solver
@@ -456,6 +456,11 @@ class AcmeClient:
                     logger.info("%s", str(e))
 
         possible_types: set[ChallengeType] = self._challenge_solvers.keys() & challenge_types
+
+        for solver in self._challenge_solvers.values():
+            if await solver.possible_challenge(identifier=None, challenge=challenge) is False:
+                possible_types -= solver.SUPPORTED_CHALLENGES
+                continue
 
         if len(possible_types) == 0:
             raise ValueError(
