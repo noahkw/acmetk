@@ -101,11 +101,16 @@ class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
         update = dns.update.Update(zone, keyring=self.keyring)
         return name, update
 
+    @staticmethod
+    def _format_txt_value(text):
+        value = " ".join(f'"{x}"' for x in (text[i : i + 255] for i in range(0, len(text), 255)))
+        return value
+
     async def set_txt_record(self, name: str, text: str, views=None, ttl: int = 60):
         logger.debug("Setting TXT record %s = %s, TTL %d", name, text, ttl)
 
         name, update = await self._update(name)
-        update.add(name, ttl, "TXT", text)
+        update.add(name, ttl, "TXT", self._format_txt_value(text))
 
         await self._run_query(update)
 
@@ -113,7 +118,7 @@ class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
         logger.debug("Deleting TXT record %s = %s", name, text)
 
         name, update = await self._update(name)
-        update.delete(name, "TXT", text)
+        update.delete(name, "TXT", self._format_txt_value(text))
 
         await self._run_query(update)
 
