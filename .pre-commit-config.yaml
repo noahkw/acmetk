@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/hadialqattan/pycln
-    rev: v2.6.0 # Possible releases: https://github.com/hadialqattan/pycln/releases
+    rev: v2.6.1 # Possible releases: https://github.com/hadialqattan/pycln/releases
     hooks:
       - id: pycln
   - repo: 'https://github.com/pre-commit/pre-commit-hooks'
@@ -34,7 +34,7 @@ repos:
         exclude: ^examples/
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.16.10
+    rev: v0.17.6
     hooks:
       - id: ruff-check
         exclude: ^docs/|^alembic/(versions/.*\.py|env\.py)
@@ -42,14 +42,14 @@ repos:
       - id: ruff-format
 
   - repo: https://github.com/asottile/pyupgrade
-    rev: v3.21.2
+    rev: v3.22.0
     hooks:
       - id: pyupgrade
         args: [--py311-plus]
 
   - repo: https://github.com/astral-sh/uv-pre-commit
     # uv version.
-    rev: 0.12.23
+    rev: 0.13.12
     hooks:
       # Update the uv lockfile
       - id: uv-lock

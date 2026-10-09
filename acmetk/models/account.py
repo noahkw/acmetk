@@ -166,7 +166,7 @@ class Account(Entity, Serializer):
         )
 
     @staticmethod
-    def _jwk_kid(jwk):
+    def _jwk_kid(jwk: josepy.jwk.JWK):
         pem = jwk.key.public_bytes(
             encoding=serialization.Encoding.PEM,
             format=serialization.PublicFormat.SubjectPublicKeyInfo,
