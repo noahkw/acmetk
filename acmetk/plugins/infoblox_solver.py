@@ -9,6 +9,7 @@ from pydantic import Field
 
 from acmetk.client.challenge_solver import ChallengeSolver
 from acmetk.client.exceptions import CouldNotCompleteChallenge
+from acmetk.models import IdentifierType
 from acmetk.plugin_base import PluginRegistry
 from acmetk.util import DNS01ChallengeHelper
 
@@ -31,6 +32,8 @@ class InfobloxClient(DNS01ChallengeHelper, ChallengeSolver):
     This challenge solver connects to an InfoBlox API to provision
     DNS TXT records in order to complete the ACME DNS-01 challenge type.
     """
+
+    SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
 
     DEFAULT_VIEWS: typing.ClassVar = ["Extern"]
     """The views to use if none are specified during initialization."""

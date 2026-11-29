@@ -13,6 +13,7 @@ from requests.exceptions import HTTPError, RequestException
 
 from acmetk.client.challenge_solver import ChallengeSolver
 from acmetk.client.exceptions import CouldNotCompleteChallenge
+from acmetk.models import IdentifierType
 from acmetk.plugin_base import PluginRegistry
 from acmetk.util import DNS01ChallengeHelper
 
@@ -33,6 +34,8 @@ except ImportError:
 
 @PluginRegistry.register_plugin("lexicon")
 class LexiconChallengeSolver(DNS01ChallengeHelper, ChallengeSolver):
+    SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
+
     class Config(DNS01ChallengeHelper.Config, ChallengeSolver.Config):
         type: typing.Literal["lexicon"] = "lexicon"
         provider_name: str
