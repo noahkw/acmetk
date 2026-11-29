@@ -13,8 +13,10 @@ import typing
 import acme.messages
 import aiohttp.web
 import dns.asyncresolver
+import pydantic_settings
 import yarl
 from cryptography import x509
+from pydantic import Field
 
 from acmetk.models import Challenge, ChallengeType
 from acmetk.plugin_base import PluginRegistry
@@ -51,6 +53,13 @@ class ChallengeValidator(abc.ABC):
     SUPPORTED_CHALLENGES: typing.Iterable[ChallengeType]
     """The types of challenges that the challenge validator implementation supports."""
 
+    class Config(pydantic_settings.BaseSettings):
+        type: typing.Literal["invalid"] = "invalid"
+
+    def __init__(self, cfg: Config, **kwargs):
+        super().__init__(**kwargs)
+        self._c = cfg
+
     @abc.abstractmethod
     async def validate_challenge(self, challenge: Challenge, **kwargs):
         """Validates the given challenge.
@@ -69,8 +78,11 @@ class Http01ChallengeValidator(ChallengeValidator):
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.HTTP_01])
     """The types of challenges that the validator supports."""
 
-    def __init__(self, port: int = 80) -> None:
-        super().__init__()
+    class Config(ChallengeValidator.Config):
+        type: typing.Literal["http-01"]
+
+    def __init__(self, cfg: ChallengeValidator.Config, port: int = 80) -> None:
+        super().__init__(cfg=cfg)
         self._port = port
         """Choosing the port is required for unit testing."""
 
@@ -131,8 +143,11 @@ class TLSALPN01ChallengeValidator(ChallengeValidator):
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.TLS_ALPN_01])
     """The types of challenges that the validator supports."""
 
-    def __init__(self, port: int = 443) -> None:
-        super().__init__()
+    class Config(ChallengeValidator.Config):
+        type: typing.Literal["tls-alpn-01"]
+
+    def __init__(self, cfg: ChallengeValidator.Config, port: int = 443) -> None:
+        super().__init__(cfg=cfg)
         self._port = port
         """Choosing the port is required for unit testing."""
 
@@ -186,14 +201,14 @@ class TLSALPN01ChallengeValidator(ChallengeValidator):
 
 @PluginRegistry.register_plugin("dns01")
 class DNS01ChallengeValidator(DNS01ChallengeHelper, ChallengeValidator):
-    DEFAULT_PORT: int = 53
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_01])
     """The types of challenges that the validator supports."""
 
-    def __init__(self, port: int = 53) -> None:
-        super().__init__()
-        self._port = port
-        """Choosing the port is required for unit testing."""
+    class Config(ChallengeValidator.Config, DNS01ChallengeHelper.Config):
+        type: typing.Literal["dns-01"]
+
+    def __init__(self, cfg: "DNS01ChallengeValidator.Config") -> None:
+        super().__init__(cfg=cfg, helper=cfg)
 
     async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
         """Validates the given challenge.
@@ -234,6 +249,9 @@ class RequestIPDNSChallengeValidator(ChallengeValidator):
 
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_01, ChallengeType.HTTP_01])
     """The types of challenges that the validator supports."""
+
+    class Config(ChallengeValidator.Config):
+        type: typing.Literal["requestipdns"]
 
     async def _query_record(self, name: str, type_: typing.Literal["A", "AAAA"]):
         resolved_ips = []
@@ -305,8 +323,14 @@ class RequestIPDNSChallengeValidator(ChallengeValidator):
 class DummyValidator(ChallengeValidator):
     """Does not do any validation and reports every challenge as valid."""
 
-    SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_01, ChallengeType.HTTP_01, ChallengeType.TLS_ALPN_01])
+    SUPPORTED_CHALLENGES = frozenset(
+        [ChallengeType.DNS_01, ChallengeType.HTTP_01, ChallengeType.TLS_ALPN_01, ChallengeType.DNS_PERSIST_01]
+    )
     """The types of challenges that the validator supports."""
+
+    class Config(ChallengeValidator.Config):
+        type: typing.Literal["dummy"] = "dummy"
+        issuerDomainNames: list[str] = Field(default_factory=lambda: ["nodefault"])
 
     async def validate_challenge(self, challenge: Challenge, **kwargs):
         """Does not validate the given challenge.
