@@ -22,7 +22,7 @@ from cryptography.x509 import NameOID
 from yarl import URL
 
 import acmetk.util
-from acmetk.client.challenge_solver import ChallengeSolver, ChallengeType
+from acmetk.client.challenge_solver import ChallengeSolver, ChallengeType, IdentifierType
 from acmetk.server import AcmeCA
 from acmetk.server.challenge_validator import TLSALPN01ChallengeValidator
 
@@ -167,6 +167,7 @@ async def test_ourclient_tlsalpn01(tmp_path_factory, unused_tcp_port_factory, al
 
     class TLSALPN01Solver(ChallengeSolver):
         SUPPORTED_CHALLENGES = frozenset([ChallengeType.TLS_ALPN_01])
+        SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
 
         async def complete_challenge(
             self,
@@ -197,6 +198,7 @@ async def test_ourclient_tlsalpn01(tmp_path_factory, unused_tcp_port_factory, al
 
     class BadTLSALPN01Solver(ChallengeSolver):
         SUPPORTED_CHALLENGES = frozenset([ChallengeType.TLS_ALPN_01])
+        SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
 
         async def complete_challenge(
             self,

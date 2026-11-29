@@ -8,7 +8,8 @@ from aiohttp import web
 from yarl import URL
 
 import acmetk.util
-from acmetk.client.challenge_solver import ChallengeSolver, ChallengeType
+from acmetk.client.challenge_solver import ChallengeSolver
+from acmetk.models import ChallengeType, IdentifierType
 from acmetk.server import AcmeCA
 from acmetk.server.challenge_validator import Http01ChallengeValidator
 
@@ -80,6 +81,7 @@ async def test_ourclient_http01(tmp_path_factory, unused_tcp_port_factory, http0
 
     class HTTP01Solver(ChallengeSolver):
         SUPPORTED_CHALLENGES = frozenset([ChallengeType.HTTP_01])
+        SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
 
         async def complete_challenge(
             self,
@@ -112,6 +114,7 @@ async def test_ourclient_http01(tmp_path_factory, unused_tcp_port_factory, http0
 
     class BadHTTP01Solver(ChallengeSolver):
         SUPPORTED_CHALLENGES = frozenset([ChallengeType.HTTP_01])
+        SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
 
         async def complete_challenge(
             self,
