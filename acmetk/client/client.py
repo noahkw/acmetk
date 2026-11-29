@@ -138,7 +138,7 @@ class AcmeClient:
         self._nonces = set()
         self._account = None
 
-        self._challenge_solvers: dict[ChallengeType, ChallengeSolver] = dict()
+        self._challenge_solvers: dict[ChallengeType, ChallengeSolver] = {}
         self.eab_credentials = (cfg.kid, cfg.hmac_key)
 
         solver_cfg = cfg.challenge_solver
@@ -555,7 +555,7 @@ class AcmeClient:
         try:
             async with asyncio.TaskGroup() as tg:
                 for _, challenge in challenges:
-                    tg.create_task(self.challenge_validate(challenge))
+                    tg.create_task(solver.validate_challenge(identifier, challenge))
         except* CouldNotCompleteChallenge as eg:
             raise eg.exceptions[0]
 
@@ -589,14 +589,17 @@ class AcmeClient:
             raise CouldNotCompleteChallenge(challenge)
         return acme.messages.ChallengeBody.from_json(data)
 
-    async def challenge_validate(self, challenge: acme.messages.ChallengeBody) -> None:
+    async def challenge_validate(
+        self, challenge: acme.messages.ChallengeBody, obj: josepy.JSONDeSerializable | None = None
+    ) -> None:
         """Initiates the given challenge's validation.
 
         :param challenge: The challenge.
+        :param obj: optional json object
         :raises: :class:`CouldNotCompleteChallenge` If the challenge does not exist.
         """
         try:
-            await self._signed_request(None, challenge.uri, post_as_get=False)
+            await self._signed_request(obj, challenge.uri, post_as_get=False)
         except Exception:
             raise CouldNotCompleteChallenge(challenge)
 
@@ -675,6 +678,7 @@ class AcmeClient:
             if self._challenge_solvers.get(challenge_type):
                 raise ValueError(f"A challenge solver for type {challenge_type} is already registered")
             else:
+                challenge_solver._client = self
                 self._challenge_solvers[challenge_type] = challenge_solver
 
     async def _poll_until(

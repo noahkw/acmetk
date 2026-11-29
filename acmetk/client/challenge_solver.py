@@ -77,6 +77,9 @@ class ChallengeSolver(abc.ABC):
         :param challenge: The challenge to clean up after.
         """
 
+    async def validate_challenge(self, identifier: acme.messages.Identifier, challenge: acme.messages.ChallengeBody):
+        await self._client.challenge_validate(challenge)
+
 
 @PluginRegistry.register_plugin("dummy")
 class DummySolver(ChallengeSolver):
