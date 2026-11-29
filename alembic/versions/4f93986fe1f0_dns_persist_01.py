@@ -1,7 +1,7 @@
 """dns-persist-01
 
 Revision ID: 4f93986fe1f0
-Revises: 3b9114fe9d3a
+Revises: c00ffeebabe1
 Create Date: 2026-04-10 19:27:24.015199
 
 """
@@ -16,7 +16,7 @@ from alembic_postgresql_enum import TableReference
 
 # revision identifiers, used by Alembic.
 revision = "4f93986fe1f0"
-down_revision = "3b9114fe9d3a"
+down_revision = "c00ffeebabe1"
 branch_labels = None
 depends_on = None
 

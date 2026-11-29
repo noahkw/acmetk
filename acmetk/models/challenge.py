@@ -65,7 +65,7 @@ ChallengeValidationMethod: dict["IdentifierType", frozenset[ChallengeType]] = {
             ChallengeType.TLS_ALPN_01,
         ]
     ),
-    IdentifierType.IP: frozenset([ChallengeType.HTTP_01, ChallengeType.TLS_ALPN_01]),
+    IdentifierType.IP: frozenset([ChallengeType.HTTP_01, ChallengeType.TLS_ALPN_01, ChallengeType.DNS_PERSIST_01]),
 }
 """
 https://www.iana.org/assignments/acme/acme.xhtml#acme-validation-methods
@@ -124,9 +124,14 @@ class Challenge(Entity, Serializer):
         d = super().serialize(request)
         d["url"] = self.url(request)
 
+        if self.type == "dns-persist-01":
+            from acmetk.server import AcmeServerBase
+
+            s: AcmeServerBase = request.app[AcmeServerBase.ServerKey]
+            d["issuerDomainNames"] = s.persist.issuerDomainNames[:]
+
         if self.error:
             d["error"] = self.error.to_partial_json()
-
         return d
 
     @classmethod

@@ -229,12 +229,54 @@ class DNS01ChallengeValidator(DNS01ChallengeHelper, ChallengeValidator):
             name,
         )
 
-        done, missing = await self.query_txt_records(name, challenge.keyAuthorization)
+        done, missing = await self.query_dns01_records(name, challenge.keyAuthorization)
 
         if done is False:
             raise CouldNotValidateChallenge(
                 detail=f"Validation of challenge {challenge.challenge_id} failed; record is missing on {missing}"
             )
+
+
+@PluginRegistry.register_plugin("dnspersist01")
+class DNSPERSIST01ChallengeValidator(DNS01ChallengeHelper, ChallengeValidator):
+    SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_PERSIST_01])
+    """The types of challenges that the validator supports."""
+
+    class Config(ChallengeValidator.Config, DNS01ChallengeHelper.Config):
+        type: typing.Literal["dnspersist01"] = "dnspersist01"
+        issuerDomainNames: list[str]
+
+    def __init__(self, cfg: "DNSPERSIST01ChallengeValidator.Config") -> None:
+        super().__init__(cfg=cfg, helper=cfg)
+
+    async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
+        """Validates the given challenge.
+
+        This method takes a challenge of :class:`ChallengeType` *DNS_01*
+        and validates according to it.
+
+        :param challenge: The challenge to be validated
+        :param request: The request to be validated
+        :raises: :class:`CouldNotValidateChallenge` If the validation failed
+        """
+        domain_name = challenge.authorization.identifier.value
+
+        logger.debug(
+            "Validating %s challenge %s for identifier %s",
+            challenge.type,
+            challenge.challenge_id,
+            domain_name,
+        )
+        from acmetk.server import AcmeServerBase
+        from acmetk.util import base64url, url_for
+
+        account_URL = url_for(request, "accounts", account_id=str(challenge.account_of.account_id))
+        key = base64url.encode(challenge.account_of.key.thumbprint()).decode()
+        issuer_domain_names = request.app[AcmeServerBase.ServerKey].persist.issuerDomainNames
+
+        r = await self.query_dnspersist01_records(domain_name, key, account_URL, issuer_domain_names)
+        if r is None:
+            raise CouldNotValidateChallenge("no persist record")
 
 
 @PluginRegistry.register_plugin("requestipdns")
