@@ -5,10 +5,11 @@ import acme.messages
 import josepy
 
 from acmetk.client.challenge_solver import ChallengeSolver
+from acmetk.dnshelper import DNSHelper
 from acmetk.models import ChallengeType, IdentifierType
 from acmetk.models.messages import DNSPERSIST01
 from acmetk.plugin_base import PluginRegistry
-from acmetk.util import DNS01ChallengeHelper, base64url
+from acmetk.util import base64url
 
 logger = logging.getLogger(__name__)
 
@@ -20,11 +21,11 @@ log = logging.getLogger("acmetk.plugins.persist_solver")
 
 
 @PluginRegistry.register_plugin("persist")
-class DNSPersistClient(DNS01ChallengeHelper, ChallengeSolver):
+class DNSPersistClient(DNSHelper, ChallengeSolver):
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_PERSIST_01])
     SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
 
-    class Config(DNS01ChallengeHelper.Config, ChallengeSolver.Config):
+    class Config(DNSHelper.Config, ChallengeSolver.Config):
         type: typing.Literal["persist"] = "persist"
 
     def __init__(self, cfg: Config):
@@ -81,7 +82,7 @@ class DNSPersistClient(DNS01ChallengeHelper, ChallengeSolver):
 
     async def validate_challenge(self, identifier: acme.messages.Identifier, challenge: acme.messages.ChallengeBody):
         key = base64url.encode(self._client._private_key.thumbprint()).decode()
-        r: DNS01ChallengeHelper.PersistRecord = await self.query_dnspersist01_records(
+        r: DNSHelper.PersistRecord = await self.query_dnspersist01_records(
             identifier.value, key, self._client._account.kid, challenge.chall.issuer_domain_names
         )
 

@@ -18,9 +18,9 @@ import yarl
 from cryptography import x509
 from pydantic import Field
 
+from acmetk.dnshelper import DNSHelper
 from acmetk.models import Challenge, ChallengeType
 from acmetk.plugin_base import PluginRegistry
-from acmetk.util import DNS01ChallengeHelper
 
 logger = logging.getLogger(__name__)
 
@@ -200,11 +200,11 @@ class TLSALPN01ChallengeValidator(ChallengeValidator):
 
 
 @PluginRegistry.register_plugin("dns01")
-class DNS01ChallengeValidator(DNS01ChallengeHelper, ChallengeValidator):
+class DNS01ChallengeValidator(DNSHelper, ChallengeValidator):
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_01])
     """The types of challenges that the validator supports."""
 
-    class Config(ChallengeValidator.Config, DNS01ChallengeHelper.Config):
+    class Config(ChallengeValidator.Config, DNSHelper.Config):
         type: typing.Literal["dns-01"]
 
     def __init__(self, cfg: "DNS01ChallengeValidator.Config") -> None:
@@ -238,11 +238,11 @@ class DNS01ChallengeValidator(DNS01ChallengeHelper, ChallengeValidator):
 
 
 @PluginRegistry.register_plugin("dnspersist01")
-class DNSPERSIST01ChallengeValidator(DNS01ChallengeHelper, ChallengeValidator):
+class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_PERSIST_01])
     """The types of challenges that the validator supports."""
 
-    class Config(ChallengeValidator.Config, DNS01ChallengeHelper.Config):
+    class Config(ChallengeValidator.Config, DNSHelper.Config):
         type: typing.Literal["dnspersist01"] = "dnspersist01"
         issuerDomainNames: list[str]
 

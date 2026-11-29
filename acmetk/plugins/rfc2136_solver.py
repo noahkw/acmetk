@@ -12,9 +12,9 @@ import josepy.jwk
 
 from acmetk.client.challenge_solver import ChallengeSolver
 from acmetk.client.exceptions import CouldNotCompleteChallenge
+from acmetk.dnshelper import DNSHelper
 from acmetk.models import IdentifierType
 from acmetk.plugin_base import PluginRegistry
-from acmetk.util import DNS01ChallengeHelper
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ It looks up the zone name using the TSIG credentials on the resolver
 
 
 @PluginRegistry.register_plugin("rfc2136")
-class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
+class RFC2136Client(DNSHelper, ChallengeSolver):
     """
     Manages DNS-01 challenges using RFC 2136 dynamic updates.
 
@@ -38,7 +38,7 @@ class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
 
     SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
 
-    class Config(DNS01ChallengeHelper.Config, ChallengeSolver.Config):
+    class Config(DNSHelper.Config, ChallengeSolver.Config):
         """
         Represents the configuration for the RFC2136 DNS challenge solver.
 

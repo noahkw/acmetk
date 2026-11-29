@@ -9,9 +9,9 @@ from pydantic import Field
 
 from acmetk.client.challenge_solver import ChallengeSolver
 from acmetk.client.exceptions import CouldNotCompleteChallenge
+from acmetk.dnshelper import DNSHelper
 from acmetk.models import IdentifierType
 from acmetk.plugin_base import PluginRegistry
-from acmetk.util import DNS01ChallengeHelper
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ except ImportError:
 
 
 @PluginRegistry.register_plugin("infoblox")
-class InfobloxClient(DNS01ChallengeHelper, ChallengeSolver):
+class InfobloxClient(DNSHelper, ChallengeSolver):
     """InfoBlox DNS-01 challenge solver.
 
     This challenge solver connects to an InfoBlox API to provision
@@ -38,7 +38,7 @@ class InfobloxClient(DNS01ChallengeHelper, ChallengeSolver):
     DEFAULT_VIEWS: typing.ClassVar = ["Extern"]
     """The views to use if none are specified during initialization."""
 
-    class Config(DNS01ChallengeHelper.Config, ChallengeSolver.Config):
+    class Config(DNSHelper.Config, ChallengeSolver.Config):
         type: typing.Literal["infoblox"] = "infoblox"
         """The type of challenge solver"""
         host: str
