@@ -106,6 +106,25 @@ class ConfigPersist(abc.ABC):
     issuerDomainNames: list[str]
 
 
+from pydantic import Discriminator
+
+from acmetk.server.challenge_validator import (
+    DNS01ChallengeValidator,
+    DummyValidator,
+    Http01ChallengeValidator,
+    TLSALPN01ChallengeValidator,
+)
+
+ValidatorConfig = typing.Annotated[
+    DummyValidator.Config
+    | Http01ChallengeValidator.Config
+    | TLSALPN01ChallengeValidator.Config
+    | DNS01ChallengeValidator.Config
+    | DNSPERSIST01ChallengeValidator.Config,
+    Discriminator("type"),
+]
+
+
 class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, ServiceBase, abc.ABC):
     """Base class for an ACME compliant server.
 
@@ -192,7 +211,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         """
         allow wildcard certificates
         """
-        challenge_validators: list[ChallengeValidator.Config] = Field(default_factory=list)
+        challenge_validators: list[ValidatorConfig] = Field(default_factory=list)
         """
         list of challenge validators to use for validation
         """
@@ -1455,6 +1474,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         try:
             response = await handler(request)
         except acme.messages.Error as error:
+            logger.exception("raisy")
             serialized = error.json_dumps()
             logger.debug("Returned ACME error: %s", serialized)
             return self._response(

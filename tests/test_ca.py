@@ -125,7 +125,7 @@ class TestCA(TestAcme):
         await super().asyncSetUp()
 
         runner, ca = await AcmeCA.runner(
-            AcmeCA.Config(**self.config_sec["services"]["ca"], challenge_validators=["dummy"])
+            AcmeCA.Config(**self.config_sec["services"]["ca"], challenge_validators=[{"type": "dummy"}])
         )
         await ca._db._recreate()
 
