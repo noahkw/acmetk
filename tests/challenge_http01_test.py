@@ -74,7 +74,8 @@ async def test_ourclient_http01(tmp_path_factory, unused_tcp_port_factory, http0
 
     await service.ca._db._recreate()
 
-    service.ca.register_challenge_validator(Http01ChallengeValidator(http01.port))
+    service.ca._challenge_validators = {}
+    service.ca.register_challenge_validator(Http01ChallengeValidator(Http01ChallengeValidator.Config(port=http01.port)))
     directory: str = URL(next(iter(service.runner.sites)).name).with_path("directory")
     tmpdir = tmp_path_factory.mktemp(name)
     client = acmetkClient((cipher, length), service, directory, tmpdir)

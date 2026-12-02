@@ -159,7 +159,10 @@ async def test_ourclient_tlsalpn01(tmp_path_factory, unused_tcp_port_factory, al
     service = CAService(tmpdir)
     await service.run(unused_tcp_port_factory(), db, AcmeCA.Config(db=db))
 
-    service.ca.register_challenge_validator(TLSALPN01ChallengeValidator(alpn.port))
+    service.ca._challenge_validators = {}
+    service.ca.register_challenge_validator(
+        TLSALPN01ChallengeValidator(TLSALPN01ChallengeValidator.Config(port=alpn.port))
+    )
 
     directory: str = URL(next(iter(service.runner.sites)).name).with_path("directory")
     tmpdir = tmp_path_factory.mktemp(name)
