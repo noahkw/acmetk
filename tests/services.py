@@ -5,11 +5,10 @@ from yarl import URL
 
 import acmetk.util
 from acmetk import AcmeBroker, AcmeCA, AcmeProxy
-from acmetk.server import AcmeRelayBase, AcmeServerBase
-from acmetk.server.metrics import PrometheusMetricsMixin
-
 from acmetk.plugin_base import PluginRegistry
-from acmetk.server.challenge_validator import ChallengeValidator, Challenge
+from acmetk.server import AcmeRelayBase, AcmeServerBase
+from acmetk.server.challenge_validator import Challenge, ChallengeValidator
+from acmetk.server.metrics import PrometheusMetricsMixin
 
 
 class TestService:
@@ -53,6 +52,9 @@ class InvalidValidator(ChallengeValidator):
 
     async def validate_challenge(self, challenge: Challenge, **kwargs):
         pass
+
+
+from acmetk.server.challenge_validator import DummyValidator
 
 
 class CAService(TestService):
@@ -99,10 +101,10 @@ class RelayService(TestService):
             client=acmetk.AcmeClient.Config(
                 private_key=str(config.private_key),
                 directory=f"http://{config.hostname}:{config.port}/ca/directory",
-                challenge_solver={"type": "dummy"},
+                challenge_solvers=[{"type": "dummy"}],
                 contact={"email": "acmetk@example.org"},
             ),
-            challenge_validators=["dummy"],
+            challenge_validators=[DummyValidator.Config(issuerDomainNames=["authority.example"])],
             db=db.format(database="acme-broker"),
             metrics=PrometheusMetricsMixin.Config(enable=True),
         )

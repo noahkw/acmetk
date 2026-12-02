@@ -51,7 +51,7 @@ class PersistRecord:
 
     @classmethod
     def from_text(cls, name: str, data: str):
-        parameters: dict[str, str] = {}
+        parameters: dict[str, str | datetime] = {}
         issuer_domain_name: str
         parameters_: list[str]
 
@@ -77,14 +77,16 @@ class PersistRecord:
                     case "accountdigest":
                         parameters[t] = v
                     case "persistUntil":
-                        parameters[t] = datetime.fromisoformat(int(v))
+                        parameters[t] = datetime.fromtimestamp(int(v))
                     case "policy":
                         if v == "wildcard":
                             parameters[t] = v
+                    case "accounturi":
+                        raise ValueError(f"{t} is invalid keyword")
                     case _:
                         pass
-            except ValueError as e:
-                raise ValueError(e)
+            except ValueError:  # noqa: TRY203
+                raise
         if issuer_domain_name is None or "accountdigest" not in parameters or name is None:
             raise ValueError("missing values")
         return cls(name, issuer_domain_name.strip(), **parameters)
@@ -236,7 +238,8 @@ class DNSHelper:
                 for i in values:
                     try:
                         rs.append(PersistRecord.from_text(name, i))
-                    except ValueError:
+                    except ValueError as e:
+                        logger.warning(f"Ignore invalid dns-persists-01 record @{name}='{i}' ({e}).")
                         continue
                 if rs:
                     txtrecords[name].extend(rs)
