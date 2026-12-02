@@ -28,13 +28,14 @@ logger = logging.getLogger(__name__)
 class CouldNotValidateChallenge(Exception):
     """Exception that is raised when any given challenge could not be validated."""
 
-    def __init__(self, *args, detail=None):
+    def __init__(self, code, *args, detail=None):
         super().__init__(*args)
+        self.code = code
         self.detail = detail
 
     def to_acme_error(self):
-        return acme.messages.Error(
-            typ="CouldNotValidateChallenge",
+        return acme.messages.Error.with_code(
+            self.code,
             title="Challenge validation failed",
             detail=self.detail,
         )
@@ -126,20 +127,22 @@ class Http01ChallengeValidator(ChallengeValidator):
                 async with session.get(url) as response:
                     if response.status != 200:
                         raise CouldNotValidateChallenge(
+                            code="unauthorized",
                             detail=f"Validation of challenge {challenge.challenge_id} failed; "
-                            + f"http_status {response.status}"
+                            + f"http_status {response.status}",
                         )
                     data = await response.text()
                     if data != challenge.keyAuthorization:
                         raise CouldNotValidateChallenge(
+                            code="incorrectResponse",
                             detail=f"Validation of challenge {challenge.challenge_id} failed; "
-                            + f"token mismatch {challenge.keyAuthorization} != {data}"
+                            + f"token mismatch {challenge.keyAuthorization} != {data}",
                         )
         except CouldNotValidateChallenge:
             raise
         except Exception as e:
             raise CouldNotValidateChallenge(
-                detail=f"Validation of challenge {challenge.challenge_id} failed; {e!s}"
+                code="connection", detail=f"Validation of challenge {challenge.challenge_id} failed; {e!s}"
             ) from e
 
 
@@ -206,10 +209,14 @@ class TLSALPN01ChallengeValidator(ChallengeValidator):
             expect = hashlib.sha256(challenge.keyAuthorization.encode()).digest()
             if value != expect:
                 raise ValueError((expect.hex(sep=":"), value.hex(sep=":")))
-        except Exception as e:
+        except (OSError, ssl.SSLError) as e0:
             raise CouldNotValidateChallenge(
-                detail=f"Validation of challenge {challenge.challenge_id} failed; {e}"
-            ) from e
+                code="connection", detail=f"Validation of challenge {challenge.challenge_id} failed; {e0}"
+            ) from e0
+        except ValueError as e1:
+            raise CouldNotValidateChallenge(
+                code="incorrectResponse", detail=f"Validation of challenge {challenge.challenge_id} failed; {e1}"
+            ) from e1
 
 
 @PluginRegistry.register_plugin("dns01")
@@ -218,7 +225,9 @@ class DNS01ChallengeValidator(DNSHelper, ChallengeValidator):
     """The types of challenges that the validator supports."""
 
     class Config(ChallengeValidator.Config, DNSHelper.Config):
-        type: typing.Literal["dns-01"]
+        type: typing.Literal["dns01"] = "dns01"
+
+    _c: Config
 
     def __init__(self, cfg: "DNS01ChallengeValidator.Config") -> None:
         super().__init__(cfg=cfg, helper=cfg)
@@ -246,7 +255,8 @@ class DNS01ChallengeValidator(DNSHelper, ChallengeValidator):
 
         if done is False:
             raise CouldNotValidateChallenge(
-                detail=f"Validation of challenge {challenge.challenge_id} failed; record is missing on {missing}"
+                code="dns",
+                detail=f"Validation of challenge {challenge.challenge_id} failed; record is missing on {missing}",
             )
 
 
@@ -291,7 +301,7 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
 
         r = await self.query_dnspersist01_records(domain_name, key, account_URL, issuer_domain_names)
         if r is None:
-            raise CouldNotValidateChallenge("no persist record")
+            raise CouldNotValidateChallenge(code="incorrectResponse", detail="No valid records identified.")
 
 
 @PluginRegistry.register_plugin("requestipdns")
@@ -374,7 +384,7 @@ class RequestIPDNSChallengeValidator(ChallengeValidator):
             )
 
             raise CouldNotValidateChallenge(
-                detail=f"Identifier '{identifier}' does not resolve to host IP '{actual_ip}'."
+                code="dns", detail=f"Identifier '{identifier}' does not resolve to host IP '{actual_ip}'."
             )
 
 
