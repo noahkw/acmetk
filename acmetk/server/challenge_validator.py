@@ -56,8 +56,11 @@ class ChallengeValidator(abc.ABC):
     class Config(pydantic_settings.BaseSettings):
         type: typing.Literal["invalid"] = "invalid"
 
+    _c: Config
+
     def __init__(self, cfg: Config, **kwargs):
         super().__init__(**kwargs)
+        assert isinstance(cfg, ChallengeValidator.Config)
         self._c = cfg
 
     @abc.abstractmethod
@@ -75,16 +78,21 @@ class ChallengeValidator(abc.ABC):
 @PluginRegistry.register_plugin("http01")
 class Http01ChallengeValidator(ChallengeValidator):
     DEFAULT_PORT: int = 80
+    """Default http port."""
+
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.HTTP_01])
     """The types of challenges that the validator supports."""
 
     class Config(ChallengeValidator.Config):
-        type: typing.Literal["http-01"]
+        type: typing.Literal["http-01"] = "http-01"
 
-    def __init__(self, cfg: ChallengeValidator.Config, port: int = 80) -> None:
-        super().__init__(cfg=cfg)
-        self._port = port
+        port: int = Field(default_factory=lambda: TLSALPN01ChallengeValidator.DEFAULT_PORT)
         """Choosing the port is required for unit testing."""
+
+    _c: Config
+
+    def __init__(self, cfg: ChallengeValidator.Config) -> None:
+        super().__init__(cfg=cfg)
 
     async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
         """Validates the given challenge.
@@ -107,8 +115,8 @@ class Http01ChallengeValidator(ChallengeValidator):
         try:
             async with aiohttp.ClientSession() as session:
                 url = yarl.URL(f"http://{identifier}/.well-known/acme-challenge/{challenge.token}")
-                if self._port != self.DEFAULT_PORT:
-                    url = url.with_port(self._port)
+                if self._c.port != self.DEFAULT_PORT:
+                    url = url.with_port(self._c.port)
                 logger.info(
                     "Validating %s challenge %s at %s",
                     challenge.type,
@@ -137,6 +145,9 @@ class Http01ChallengeValidator(ChallengeValidator):
 
 @PluginRegistry.register_plugin("tlsalpn01")
 class TLSALPN01ChallengeValidator(ChallengeValidator):
+    DEFAULT_PORT: int = 443
+    """Default https port."""
+
     PE_ACMEIDENTIFIER = "1.3.6.1.5.5.7.1.31"
     """OID for the Certificate Extension"""
 
@@ -144,12 +155,14 @@ class TLSALPN01ChallengeValidator(ChallengeValidator):
     """The types of challenges that the validator supports."""
 
     class Config(ChallengeValidator.Config):
-        type: typing.Literal["tls-alpn-01"]
-
-    def __init__(self, cfg: ChallengeValidator.Config, port: int = 443) -> None:
-        super().__init__(cfg=cfg)
-        self._port = port
+        type: typing.Literal["tlsalpn01"] = "tlsalpn01"
+        port: int = Field(default_factory=lambda: TLSALPN01ChallengeValidator.DEFAULT_PORT)
         """Choosing the port is required for unit testing."""
+
+    _c: Config
+
+    def __init__(self, cfg: ChallengeValidator.Config) -> None:
+        super().__init__(cfg=cfg)
 
     async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
         """Validates the given challenge.
@@ -178,9 +191,9 @@ class TLSALPN01ChallengeValidator(ChallengeValidator):
             )
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
-            logger.debug("Connecting to %s:%d", identifier, self._port)
+            logger.debug("Connecting to %s:%d", identifier, self._c.port)
 
-            _reader, writer = await asyncio.wait_for(asyncio.open_connection(identifier, self._port, ssl=ctx), 20)
+            _reader, writer = await asyncio.wait_for(asyncio.open_connection(identifier, self._c.port, ssl=ctx), 20)
 
             cert: x509.Certificate = x509.load_der_x509_certificate(
                 writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
@@ -246,6 +259,8 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
         type: typing.Literal["dnspersist01"] = "dnspersist01"
         issuerDomainNames: list[str]
 
+    _c: Config
+
     def __init__(self, cfg: "DNSPERSIST01ChallengeValidator.Config") -> None:
         super().__init__(cfg=cfg, helper=cfg)
 
@@ -294,6 +309,8 @@ class RequestIPDNSChallengeValidator(ChallengeValidator):
 
     class Config(ChallengeValidator.Config):
         type: typing.Literal["requestipdns"]
+
+    _c: Config
 
     async def _query_record(self, name: str, type_: typing.Literal["A", "AAAA"]):
         resolved_ips = []
@@ -373,6 +390,8 @@ class DummyValidator(ChallengeValidator):
     class Config(ChallengeValidator.Config):
         type: typing.Literal["dummy"] = "dummy"
         issuerDomainNames: list[str] = Field(default_factory=lambda: ["nodefault"])
+
+    _c: Config
 
     async def validate_challenge(self, challenge: Challenge, **kwargs):
         """Does not validate the given challenge.
