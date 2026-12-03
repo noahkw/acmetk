@@ -71,16 +71,16 @@ class TestBrokerLocalCA(TestBroker):
     async def asyncSetUp(self) -> None:
         self.loop = asyncio.get_event_loop()
         ca = await AcmeCA.create_app(AcmeCA.Config(**self.config_sec["services"]["ca"]))
-        ca.register_challenge_validator(DummyValidator())
+        ca.register_challenge_validator(DummyValidator(DummyValidator.Config()))
 
         await ca._db._recreate()
 
         self.config_sec["services"]["broker"]["client"].update(
-            {"private_key": str(self.brokerclient_account_key_path), "challenge_solver": {"type": "dummy"}}
+            {"private_key": str(self.brokerclient_account_key_path), "challenge_solvers": [{"type": "dummy"}]}
         )
 
         broker = await self._cls.create_app(self._cls.Config(**self.config_sec["services"]["broker"]))
-        broker.register_challenge_validator(DummyValidator())
+        broker.register_challenge_validator(DummyValidator(DummyValidator.Config()))
 
         await broker._db._recreate()
 
