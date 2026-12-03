@@ -1,3 +1,4 @@
+import josepy.jwk
 import pytest
 import pytest_asyncio
 
@@ -65,9 +66,7 @@ def db():
 
 
 @pytest.fixture
-def rfc7517a():
-    import josepy.jwk
-
+def rfc7517a() -> josepy.jwk.JWKRSA:
     key = josepy.jwk.JWKRSA.from_json(
         {
             # RFC 7638 itself only publishes the public key
@@ -83,6 +82,20 @@ def rfc7517a():
             "qi": "GyM_p6JrXySiz1toFgKbWV-JdI3jQ4ypu9rbMWx3rQJBfmt0FoYzgUIZEVFEcOqwemRN81zoDAaa-Bk0KWNGDjJHZDdDmFhW3AN7lI-puxk_mHZGJ11rxyR8O55XLSe3SPmRfKwZI6yU24ZxvQKFYItdldUKGzO6Ia6zTKhAVRU",
             "alg": "RS256",
             "kid": "2011-04-29",
+        }
+    )
+    return key
+
+
+@pytest.fixture
+def rfc7517a2() -> josepy.jwk.JWKEC:
+    key = josepy.jwk.JWKEC.from_json(
+        {
+            "kty": "EC",
+            "crv": "P-256",
+            "x": "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4",
+            "y": "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM",
+            "d": "870MB6gfuTJ4HtUnUvYMyJpr5eUZNP4Bk43bVdj3eAE",
         }
     )
     return key

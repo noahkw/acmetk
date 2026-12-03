@@ -60,10 +60,15 @@ jobs:
             storage: "/storage"
             file: "example.com.zone"
             acl: ddns-acl
+          - domain: example.org
+            storage: "/storage"
+            file: "example.org.zone"
+            acl: ddns-acl
+
 
         EOF
 
-    - name: create dns zone
+    - name: create dns zone example.com
       shell: bash
       run: |
         cat <<EOF>knot/storage/example.com.zone
@@ -74,6 +79,15 @@ jobs:
         _validation-persist.example.com. 60     TXT ("authority.example; accountdigest=sha-256/" "Mek7D8tryj-122hWgE2EyJtdYWmGO84dB6MIROroZMk")
         ns1.example.com.    	60	A	127.0.0.1
         EOF
+    - name: create dns zone example.org
+      shell: bash
+      run: |
+        cat <<EOF>knot/storage/example.org.zone
+        example.org.        	60	SOA	ns1.example.org. hostmaster.example.org. 2 3600 600 86400 60
+        example.org.        	60	NS	ns1.example.org.
+        ns1.example.org.    	60	A	127.0.0.1
+        EOF
+
     - name: create docker-compose for unit tests
       shell: bash
       run: |
