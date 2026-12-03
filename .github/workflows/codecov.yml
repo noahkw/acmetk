@@ -161,9 +161,10 @@ jobs:
         uv run coverage run --data-file=retryafter.coverage -m pytest "tests/retryafter_test.py"
         uv run coverage run --data-file=nonce.coverage -m pytest "tests/nonce_test.py"
         uv run coverage run --data-file=persist.coverage -m pytest "tests/persist_test.py"
+        uv run coverage run --data-file=rfc2136.coverage -m pytest "tests/rfc2136_test.py"
         uv sync --extra metrics
         uv run coverage run --data-file=metrics.coverage -m pytest "tests/metrics_test.py"
-        uv run coverage combine --data-file=.coverage ca.coverage eab-ca.coverage broker-ca.coverage mgmt.coverage chalval_tlsalpn01.coverage chalval_http01.coverage chalval_dnspersist01.coverage profile.coverage config.coverage ari.coverage retryafter.coverage nonce.coverage persist.coverage metrics.coverage
+        uv run coverage combine --data-file=.coverage ca.coverage eab-ca.coverage broker-ca.coverage mgmt.coverage chalval_tlsalpn01.coverage chalval_http01.coverage chalval_dnspersist01.coverage profile.coverage config.coverage ari.coverage retryafter.coverage nonce.coverage persist.coverage rfc2136.coverage metrics.coverage
         uv run coverage xml --data-file=.coverage -o coverage.xml
 
     - name: Upload coverage to Codecov

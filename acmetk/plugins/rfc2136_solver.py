@@ -65,6 +65,7 @@ class RFC2136Client(DNSHelper, ChallengeSolver):
 
         self.keyring = dns.tsigkeyring.from_text({cfg.keyid: (cfg.alg, cfg.secret)})
         self.resolver = dns.asyncresolver.Resolver(configure=False)
+        self.resolver.port = cfg.port
         self.resolver.nameservers = [cfg.server]
         self.resolver.keyring = self.keyring
         self.resolver.keyname = cfg.keyid
@@ -89,7 +90,7 @@ class RFC2136Client(DNSHelper, ChallengeSolver):
     async def _run_query(self, msg: dns.update.UpdateMessage):
         s: float = 0.0
         for i in range(5):
-            r = await dns.asyncquery.tcp(q=msg, where=self.resolver.nameservers[0])
+            r = await dns.asyncquery.tcp(q=msg, where=self.resolver.nameservers[0], port=self.resolver.port)
             if r.rcode() == dns.rcode.NOERROR:
                 return
             s += random.randint(10, 30) / 10
