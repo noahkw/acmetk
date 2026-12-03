@@ -22,16 +22,28 @@ class PersistDigest:
     account_URL: str
 
     @staticmethod
-    def _calc(domain_name: str, key: str, account_URL: str):
-        hash_alg = "sha-256"
+    def _calc(
+        alg: typing.Literal["sha-256", "sha-384", "sha-512", "sha3-256", "sha3-384", "sha3-512"],
+        domain_name: str,
+        key: str,
+        account_URL: str,
+    ) -> str:
+        if alg not in frozenset(["sha-256", "sha-384", "sha-512", "sha3-256", "sha3-384", "sha3-512"]):
+            raise ValueError(f"alg {alg} not supported")
         preimage = f"{chr(len(domain_name))}{domain_name}{key}{account_URL}"
-        h = hashlib.sha256(preimage.encode())
+        h = hashlib.new(alg)
+        h.update(preimage.encode())
         hash = base64url.encode(h.digest()).decode()
-        accountdigest = f"{hash_alg}/{hash}"
+        accountdigest = f"{alg}/{hash}"
         return accountdigest
 
-    def verify(self, sig: str):
-        return self._calc(self.domain_name, self.key, self.account_URL) == sig
+    def verify(self, sig: str) -> bool:
+        try:
+            alg, _, _ = sig.partition("/")
+            return self._calc(alg, self.domain_name, self.key, self.account_URL) == sig
+        except Exception as e:
+            logger.warning(f"verify failed {e}")
+        return False
 
 
 class PersistRecord:
@@ -50,7 +62,7 @@ class PersistRecord:
         self.persistUntil: datetime | None = persistUntil
 
     @classmethod
-    def from_text(cls, name: str, data: str):
+    def from_text(cls, name: str, data: str) -> typing.Self:
         parameters: dict[str, str | datetime] = {}
         issuer_domain_name: str
         parameters_: list[str]
@@ -91,7 +103,7 @@ class PersistRecord:
             raise ValueError("missing values")
         return cls(name, issuer_domain_name.strip(), **parameters)
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"<PersistRecord {self.name} @{self.issuer_domain_name} {' '.join([f'{k}={getattr(self, k)}' for k in ['accountdigest', 'persistUntil', 'wildcard']])}>"
 
 
@@ -262,12 +274,25 @@ class DNSHelper:
                     continue
 
                 if PersistDigest(domain_name, key, account_URL).verify(record.accountdigest) is False:
-                    v = PersistDigest._calc(domain_name, key, account_URL)
-                    logger.warning(
-                        f"_validation-persist. exist @ {name} with digest '{record.accountdigest}' (ours: '{v}')"
-                    )
+                    if PersistDigest("*", key, account_URL).verify(record.accountdigest) is False:
+                        try:
+                            alg = record.accountdigest.partition("/")[0]
+                            d = PersistDigest._calc(alg, domain_name, key, account_URL)
+                            g = PersistDigest._calc(alg, "*", key, account_URL)
+                            logger.warning(
+                                f"Domain _validation-persist. exist @ {name} with digest '{record.accountdigest}' (ours: '{d}')"
+                            )
+                            logger.warning(
+                                f"Global _validation-persist. exist @ {name} with digest '{record.accountdigest}' (ours: '{g}')"
+                            )
+                        except Exception:
+                            logger.exception("_calc failed")
+                    else:
+                        logger.info(f"Global _validation-persist. @ {name} is valid.)")
+                        break
                 else:
-                    # matching record
+                    # matching domain record
+                    logger.info(f"Domain _validation-persist. @ {name} with domain name {domain_name} is valid.)")
                     break
             else:
                 continue
