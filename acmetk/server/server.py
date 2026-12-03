@@ -112,6 +112,7 @@ from acmetk.server.challenge_validator import (
     DNS01ChallengeValidator,
     DummyValidator,
     Http01ChallengeValidator,
+    RequestIPDNSChallengeValidator,
     TLSALPN01ChallengeValidator,
 )
 
@@ -120,7 +121,8 @@ ValidatorConfig = typing.Annotated[
     | Http01ChallengeValidator.Config
     | TLSALPN01ChallengeValidator.Config
     | DNS01ChallengeValidator.Config
-    | DNSPERSIST01ChallengeValidator.Config,
+    | DNSPERSIST01ChallengeValidator.Config
+    | RequestIPDNSChallengeValidator.Config,
     Discriminator("type"),
 ]
 

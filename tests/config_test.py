@@ -20,8 +20,8 @@ service:
   port: 8180
   db: 'postgresql+asyncpg://user:password@localhost:5432/acmetk'
   challenge_validators:
-    - http01
-    - tlsalpn01
+    - type: http01
+    - type: tlsalpn01
   rsa_min_keysize: 2048
   ec_min_keysize: 256
   subnets:
@@ -41,13 +41,13 @@ service:
     private_key: '/etc/acme_server/proxy_client_account.key'
     contact:
       email: 'acmetk@example.org'
-    challenge_solver:
-      type: rfc2136
-      alg: hmac-sha512
-      keyid: tsig-update-key
-      secret: test
-      server: 127.0.0.1
-      dns_servers: ["127.1.2.3","127.2.3.4"]
+    challenge_solvers:
+      - type: rfc2136
+        alg: hmac-sha512
+        keyid: tsig-update-key
+        secret: test
+        server: 127.0.0.1
+        dns_servers: ["127.1.2.3","127.2.3.4"]
 logging:
   version: 1
   formatters:
@@ -81,14 +81,17 @@ def config_obj(config_json):
     return data
 
 
+from acmetk.server.challenge_validator import Http01ChallengeValidator, TLSALPN01ChallengeValidator
+
+
 def test_config(config_obj):
     cfg = config_obj
     service = cfg.service
     mgmt = service.mgmt
     assert isinstance(service.db, pydantic.PostgresDsn)
-    assert service.challenge_validators == ["http01", "tlsalpn01"]
-    assert service.client.challenge_solver.type == "rfc2136"
-    solver: acmetk.plugins.rfc2136_solver.RFC2136Client.Config = service.client.challenge_solver
+    assert service.challenge_validators == [Http01ChallengeValidator.Config(), TLSALPN01ChallengeValidator.Config()]
+    assert service.client.challenge_solvers[0].type == "rfc2136"
+    solver: acmetk.plugins.rfc2136_solver.RFC2136Client.Config = service.client.challenge_solvers[0]
     assert solver.dns_servers == ["127.1.2.3", "127.2.3.4"]
     assert (mgmt.authentication, mgmt.header, mgmt.group) == (True, "X-Acme-Proxy-Auth", "acme-manager")
 
@@ -98,7 +101,7 @@ def example_config(request):
     return yaml.safe_load(request.param.read_text())
 
 
-path = [i for i in Path("conf/").glob("*.sample.yml")]
+path = [*Path("conf/").glob("*.sample.yml")]
 
 
 @pytest.mark.parametrize("example_config", path, indirect=True, ids=[i.name for i in path])

@@ -4,7 +4,7 @@ service:
   port: 8180
   db: 'postgresql+asyncpg://acme:YOUR_PASSWORD@localhost:5432/acme'
   challenge_validators:
-    - requestipdns
+    - type: requestipdns
   rsa_min_keysize: 2048
   ec_min_keysize: 256
   tos_url: 'https://my-broker.com/tos'
@@ -26,14 +26,14 @@ service:
     private_key: '/etc/acme_server/broker_client_account.key'
     contact:
       email: 'broker@my-broker.com'
-    challenge_solver:
-      type: infoblox
-      host: 'ipam.my-broker.com'
-      username: 'infobloxuser'
-      password: 'infobloxpassw'
-      dns_servers:
-        - '8.8.8.8' # Google DNS
-        - '1.1.1.1' # Cloudflare DNS
+    challenge_solvers:
+      - type: infoblox
+        host: 'ipam.my-broker.com'
+        username: 'infobloxuser'
+        password: 'infobloxpassw'
+        dns_servers:
+          - '8.8.8.8' # Google DNS
+          - '1.1.1.1' # Cloudflare DNS
 logging:
   version: 1
   formatters:

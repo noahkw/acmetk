@@ -66,7 +66,6 @@ class CAService(TestService):
         config.db = db.format(database="acme-ca")
         config.cert = self.tmpdir / "root.crt"
         config.private_key = self.tmpdir / "root.key"
-        config.challenge_validators = ["invalid"]
         runner, ca = await AcmeCA.runner(config)
 
         self.runner = runner

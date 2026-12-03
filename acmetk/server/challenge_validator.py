@@ -85,7 +85,7 @@ class Http01ChallengeValidator(ChallengeValidator):
     """The types of challenges that the validator supports."""
 
     class Config(ChallengeValidator.Config):
-        type: typing.Literal["http-01"] = "http-01"
+        type: typing.Literal["http01"] = "http01"
 
         port: int = Field(default_factory=lambda: TLSALPN01ChallengeValidator.DEFAULT_PORT)
         """Choosing the port is required for unit testing."""

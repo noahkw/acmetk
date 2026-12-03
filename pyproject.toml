@@ -64,6 +64,7 @@ dev = [
     "coverage",
     "pytest",
     "pytest-asyncio",
+    "pytest-mock",
     "html5lib"
 ]
 
