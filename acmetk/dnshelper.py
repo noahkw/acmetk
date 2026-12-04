@@ -9,6 +9,7 @@ from datetime import datetime
 import dns.asyncresolver
 import dns.name
 import dns.resolver
+from dns.asyncresolver import Resolver
 from pydantic import Field
 from pydantic_settings import BaseSettings
 
@@ -23,11 +24,13 @@ class PersistDigest:
 
     @staticmethod
     def _calc(
-        alg: typing.Literal["sha-256", "sha-384", "sha-512", "sha3-256", "sha3-384", "sha3-512"],
+        alg: typing.Literal["sha-256", "sha-384", "sha-512", "sha3-256", "sha3-384", "sha3-512"] | str,
         domain_name: str,
         key: str,
         account_URL: str,
     ) -> str:
+        if "/" in alg:
+            alg, _, _ = alg.partition("/")
         if alg not in frozenset(["sha-256", "sha-384", "sha-512", "sha3-256", "sha3-384", "sha3-512"]):
             raise ValueError(f"alg {alg} not supported")
         preimage = f"{chr(len(domain_name))}{domain_name}{key}{account_URL}"
@@ -37,10 +40,9 @@ class PersistDigest:
         accountdigest = f"{alg}/{hash}"
         return accountdigest
 
-    def verify(self, sig: str) -> bool:
+    def verify(self, sig: str, opt_out: bool = False) -> bool:
         try:
-            alg, _, _ = sig.partition("/")
-            return self._calc(alg, self.domain_name, self.key, self.account_URL) == sig
+            return self._calc(sig, self.domain_name if not opt_out else "*", self.key, self.account_URL) == sig
         except Exception as e:
             logger.warning(f"verify failed {e}")
         return False
@@ -91,8 +93,8 @@ class PersistRecord:
                     case "persistUntil":
                         parameters[t] = datetime.fromtimestamp(int(v))
                     case "policy":
-                        if v == "wildcard":
-                            parameters[t] = v
+                        if (w := v.lower()) == "wildcard":
+                            parameters[t] = w
                     case "accounturi":
                         raise ValueError(f"{t} is invalid keyword")
                     case _:
@@ -105,6 +107,11 @@ class PersistRecord:
 
     def __repr__(self) -> str:
         return f"<PersistRecord {self.name} @{self.issuer_domain_name} {' '.join([f'{k}={getattr(self, k)}' for k in ['accountdigest', 'persistUntil', 'wildcard']])}>"
+
+
+class TXTRecord(typing.NamedTuple):
+    name: str
+    values: set[str]
 
 
 class DNSHelper:
@@ -159,13 +166,13 @@ class DNSHelper:
         self._resolvers = []
 
         for nameserver in helper.dns_servers:
-            resolver = dns.asyncresolver.Resolver()
+            resolver = Resolver()
             resolver.port = helper.port
             resolver.nameservers = [nameserver]
             self._resolvers.append(resolver)
 
     @staticmethod
-    async def _query_txt_record(resolver: dns.asyncresolver.Resolver, name: str) -> tuple[str, tuple[str, set[str]]]:
+    async def _query_txt_record(resolver: Resolver, name: str) -> tuple[Resolver, TXTRecord]:
         """Queries a DNS TXT record.
 
         :param resolver: The DNS resolver to use.
@@ -178,20 +185,19 @@ class DNSHelper:
             resp = await resolver.resolve(name, "TXT")
 
             for records in resp.rrset.items:
+                """concat txt record segments"""
                 txt_records.extend(["".join(record.decode() for record in records.strings)])
 
-        return str(resolver.nameservers[0]), (name, set(txt_records))
+        return resolver, TXTRecord(name, set(txt_records))
 
-    async def _query_txt_records(self, name: str) -> dict[str, tuple[str, set[str]]]:
+    async def _query_txt_records(self, name: str) -> dict[Resolver, TXTRecord]:
         tasks = []
         async with asyncio.TaskGroup() as tg:
             for resolver in self._resolvers:
                 task = tg.create_task(self._query_txt_record(resolver, name))
                 tasks.append(task)
 
-        result_set: list[tuple[str, tuple[str, set[str]]]] = [task.result() for task in tasks]
-        record_sets: dict[str, tuple[str, set[str]]] = dict(result_set)
-        return record_sets
+        return dict(task.result() for task in tasks)
 
     async def _query_until_completed(self, name: str, text: str) -> None:
         """For ChallengeSolvers - wait until the change is propagated."""
@@ -203,11 +209,13 @@ class DNSHelper:
             await asyncio.sleep(self.__c.polling_delay)
 
     async def query_dns01_records(self, name: str, text: str) -> tuple[bool, set[str]]:
-        record_sets: dict[str, tuple[str, set[str]]] = await self._query_txt_records(name)
+        records: dict[Resolver, TXTRecord] = await self._query_txt_records(name)
         missing = set()
-        for resolver, (_, records) in record_sets.items():
-            if text not in records:
-                missing.add(resolver)
+        resolver: Resolver
+        record: TXTRecord
+        for resolver, record in records.items():
+            if text not in record.values:
+                missing.add(resolver.nameservers[0])
 
         if missing:
             return False, missing
@@ -225,6 +233,14 @@ class DNSHelper:
         else:
             wild = False
 
+        records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records(name_)
+        txtrecords: dict[str, list[PersistRecord]] = await self._process_dnspersist01_records(records)
+
+        pd = PersistDigest(domain_name, key, account_URL)
+
+        return self._validate_dnspersist01_records(pd, issuer_domain_names, wild, txtrecords)
+
+    async def _query_dnspersist01_records(self, name_: dns.name.Name):
         tasks = []
         async with asyncio.TaskGroup() as tg:
             cn: dns.name.Name = name_
@@ -235,19 +251,24 @@ class DNSHelper:
                 tasks.append(task)
                 cn = cn.parent()
 
-        results_list: list[dict[str, tuple[str, set[str]]]] = [x.result() for x in tasks]
+        return [x.result() for x in tasks]
 
+    async def _process_dnspersist01_records(
+        self, xrecords: list[dict[Resolver, TXTRecord]]
+    ) -> dict[str, list[PersistRecord]]:
         txtrecords: dict[str, list[PersistRecord]] = collections.defaultdict(list)
 
-        for r in results_list:
-            for name, values in r.values():
-                if not values:
+        r: dict[Resolver, TXTRecord]
+        for r in xrecords:
+            txtrecord: TXTRecord
+            for txtrecord in r.values():
+                if not txtrecord.values:
                     continue
                 rs = []
-                name = dns.name.from_text(name).parent().to_text(omit_final_dot=True)
+                name = dns.name.from_text(txtrecord.name).parent().to_text(omit_final_dot=True)
                 """drop _validation-persist."""
 
-                for i in values:
+                for i in txtrecord.values:
                     try:
                         rs.append(PersistRecord.from_text(name, i))
                     except ValueError as e:
@@ -256,6 +277,14 @@ class DNSHelper:
                 if rs:
                     txtrecords[name].extend(rs)
 
+        return txtrecords
+
+    def _validate_dnspersist01_records(
+        self, pd: PersistDigest, issuer_domain_names: list[str], wild: bool, txtrecords: dict[str, list[PersistRecord]]
+    ):
+        name: str
+        records: list[PersistRecord]
+        record: PersistRecord
         for name, records in sorted(txtrecords.items(), key=lambda x: len(x[0])):
             for record in records:
                 if record.issuer_domain_name not in issuer_domain_names:
@@ -268,17 +297,17 @@ class DNSHelper:
                     # wildcard domain requires wildcard policy
                     logger.warning(f"_validation-persist. exist @ {name} but not a wildcard ({wild=})")
                     continue
-                if name != domain_name and record.policy != "wildcard":
+                if name != pd.domain_name and record.policy != "wildcard":
                     # domain mismatch - no wildcard
                     logger.warning(f"_validation-persist. exist @ {name} but not a wildcard")
                     continue
 
-                if PersistDigest(domain_name, key, account_URL).verify(record.accountdigest) is False:
-                    if PersistDigest("*", key, account_URL).verify(record.accountdigest) is False:
+                if not pd.verify(record.accountdigest):
+                    if not pd.verify(record.accountdigest, opt_out=True):
                         try:
                             alg = record.accountdigest.partition("/")[0]
-                            d = PersistDigest._calc(alg, domain_name, key, account_URL)
-                            g = PersistDigest._calc(alg, "*", key, account_URL)
+                            d = PersistDigest._calc(alg, pd.domain_name, pd.key, pd.account_URL)
+                            g = PersistDigest._calc(alg, "*", pd.key, pd.account_URL)
                             logger.warning(
                                 f"Domain _validation-persist. exist @ {name} with digest '{record.accountdigest}' (ours: '{d}')"
                             )
@@ -292,7 +321,7 @@ class DNSHelper:
                         break
                 else:
                     # matching domain record
-                    logger.info(f"Domain _validation-persist. @ {name} with domain name {domain_name} is valid.)")
+                    logger.info(f"Domain _validation-persist. @ {name} with domain name {pd.domain_name} is valid.)")
                     break
             else:
                 continue
