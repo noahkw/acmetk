@@ -40,9 +40,12 @@ class PersistDigest:
         accountdigest = f"{alg}/{hash}"
         return accountdigest
 
+    def calc(self, alg, opt_out: bool = False):
+        return self._calc(alg, self.domain_name if not opt_out else "*", self.key, self.account_URL)
+
     def verify(self, sig: str, opt_out: bool = False) -> bool:
         try:
-            return self._calc(sig, self.domain_name if not opt_out else "*", self.key, self.account_URL) == sig
+            return self.calc(sig, opt_out) == sig
         except Exception as e:
             logger.warning(f"verify failed {e}")
         return False
@@ -62,6 +65,16 @@ class PersistRecord:
         self.accountdigest: str = accountdigest
         self.policy: typing.Literal["wildcard"] | None = policy
         self.persistUntil: datetime | None = persistUntil
+
+    def __eq__(self, obj):
+        if not isinstance(obj, PersistRecord):
+            return False
+        return (self.name, self.accountdigest, self.persistUntil, self.policy) == (
+            obj.name,
+            obj.accountdigest,
+            obj.persistUntil,
+            obj.policy,
+        )
 
     @classmethod
     def from_text(cls, name: str, data: str) -> typing.Self:
@@ -102,11 +115,18 @@ class PersistRecord:
             except ValueError:  # noqa: TRY203
                 raise
         if issuer_domain_name is None or "accountdigest" not in parameters or name is None:
-            raise ValueError("missing values")
+            raise ValueError(f"missing values {issuer_domain_name=} {parameters}")
         return cls(name, issuer_domain_name.strip(), **parameters)
 
+    def to_text(self):
+        values = [self.issuer_domain_name]
+        for k in ["accountdigest", "persistUntil", "policy"]:
+            if (v := getattr(self, k, None)) is not None:
+                values.append(f"{k}={v}")
+        return ";".join(values)
+
     def __repr__(self) -> str:
-        return f"<PersistRecord {self.name} @{self.issuer_domain_name} {' '.join([f'{k}={getattr(self, k)}' for k in ['accountdigest', 'persistUntil', 'wildcard']])}>"
+        return f"<PersistRecord {self.name} {self.to_text()}>"
 
 
 class TXTRecord(typing.NamedTuple):
@@ -210,12 +230,12 @@ class DNSHelper:
 
     async def query_dns01_records(self, name: str, text: str) -> tuple[bool, set[str]]:
         records: dict[Resolver, TXTRecord] = await self._query_txt_records(name)
-        missing = set()
+        missing: set[str] = set()
         resolver: Resolver
         record: TXTRecord
         for resolver, record in records.items():
             if text not in record.values:
-                missing.add(resolver.nameservers[0])
+                missing.add(str(resolver.nameservers[0]))
 
         if missing:
             return False, missing
@@ -227,7 +247,7 @@ class DNSHelper:
     ) -> PersistRecord | None:
         name_: dns.name.Name = dns.name.from_text(domain_name)
         wild: bool
-        if name_.labels[0] == "*":
+        if name_.labels[0] == b"*":
             wild = True
             name_ = name_.parent()
         else:
@@ -236,7 +256,7 @@ class DNSHelper:
         records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records(name_)
         txtrecords: dict[str, list[PersistRecord]] = await self._process_dnspersist01_records(records)
 
-        pd = PersistDigest(domain_name, key, account_URL)
+        pd = PersistDigest(name_.to_text(omit_final_dot=True), key, account_URL)
 
         return self._validate_dnspersist01_records(pd, issuer_domain_names, wild, txtrecords)
 
@@ -289,39 +309,41 @@ class DNSHelper:
             for record in records:
                 if record.issuer_domain_name not in issuer_domain_names:
                     # other ca
-                    logger.warning(
-                        f"_validation-persist. exist @ {name} for other authority {record.issuer_domain_name}"
-                    )
+                    logger.warning(f"_validation-persist.{name} for other authority {record.issuer_domain_name}")
                     continue
                 if wild and record.policy != "wildcard":
                     # wildcard domain requires wildcard policy
-                    logger.warning(f"_validation-persist. exist @ {name} but not a wildcard ({wild=})")
+                    logger.warning(f"_validation-persist.{name} not a wildcard ({wild=})")
                     continue
-                if name != pd.domain_name and record.policy != "wildcard":
-                    # domain mismatch - no wildcard
-                    logger.warning(f"_validation-persist. exist @ {name} but not a wildcard")
-                    continue
+                if name != pd.domain_name:
+                    if record.policy != "wildcard":
+                        # domain mismatch - no wildcard
+                        logger.warning(f"_validation-persist.{name} not a wildcard")
+                        continue
+                    if not dns.name.from_text(pd.domain_name).is_superdomain(dns.name.from_text(name)):
+                        logger.warning(f"{pd.domain_name} is not a superdomain of {name}")
+                        continue
 
                 if not pd.verify(record.accountdigest):
                     if not pd.verify(record.accountdigest, opt_out=True):
                         try:
                             alg = record.accountdigest.partition("/")[0]
-                            d = PersistDigest._calc(alg, pd.domain_name, pd.key, pd.account_URL)
-                            g = PersistDigest._calc(alg, "*", pd.key, pd.account_URL)
+                            d = pd.calc(alg)
+                            g = pd.calc(alg, opt_out=True)
                             logger.warning(
-                                f"Domain _validation-persist. exist @ {name} with digest '{record.accountdigest}' (ours: '{d}')"
+                                f"Domain _validation-persist.{name} digest mismatch '{record.accountdigest}' (ours: '{d}')"
                             )
                             logger.warning(
-                                f"Global _validation-persist. exist @ {name} with digest '{record.accountdigest}' (ours: '{g}')"
+                                f"Global _validation-persist.{name} digest mismatch '{record.accountdigest}' (ours: '{g}')"
                             )
                         except Exception:
                             logger.exception("_calc failed")
                     else:
-                        logger.info(f"Global _validation-persist. @ {name} is valid.)")
+                        logger.info(f"Global _validation-persist.{name} is valid. (opt_out)")
                         break
                 else:
                     # matching domain record
-                    logger.info(f"Domain _validation-persist. @ {name} with domain name {pd.domain_name} is valid.)")
+                    logger.info(f"Domain _validation-persist.{name} with domain name {pd.domain_name} is valid.)")
                     break
             else:
                 continue

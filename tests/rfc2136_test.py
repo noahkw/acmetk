@@ -7,7 +7,7 @@ from acmetk.plugins.rfc2136_solver import RFC2136Client
 
 
 @pytest.mark.asyncio
-async def test_rfc2136_client(rfc7517a2):
+async def test_rfc2136_client(rfc7517a2, rfc2136cfg):
     """
     c.f. https://www.rfc-editor.org/info/rfc8555/#section-8.4
     """
@@ -15,17 +15,7 @@ async def test_rfc2136_client(rfc7517a2):
     DOMAIN = "www.example.org"
     assert josepy.b64encode(rfc7517a2.thumbprint()) == b"cn-I_WNMClehiVp51i_0VpOENW1upEerA8sEam5hn-s"
 
-    client = RFC2136Client(
-        RFC2136Client.Config(
-            type="rfc2136",
-            server="127.0.0.1",
-            port=1153,
-            keyid="update-key",
-            alg="hmac-sha256",
-            secret="Og34ItxlFZkJbsI1GYW6Aklo70tn3wuNIbKgKwXRGkw=",
-            dns_servers=["127.0.0.1"],
-        )
-    )
+    client = RFC2136Client(rfc2136cfg)
 
     assert client._resolvers
     identifier = Identifier(typ=IdentifierType("dns"), value=DOMAIN)

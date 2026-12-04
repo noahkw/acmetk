@@ -99,3 +99,18 @@ def rfc7517a2() -> josepy.jwk.JWKEC:
         }
     )
     return key
+
+
+@pytest.fixture
+def rfc2136cfg():
+    from acmetk.plugins.rfc2136_solver import RFC2136Client
+
+    return RFC2136Client.Config(
+        type="rfc2136",
+        server="127.0.0.1",
+        port=1153,
+        keyid="update-key",
+        alg="hmac-sha256",
+        secret="Og34ItxlFZkJbsI1GYW6Aklo70tn3wuNIbKgKwXRGkw=",
+        dns_servers=["127.0.0.1"],
+    )
