@@ -271,7 +271,14 @@ class Directory(acme.messages.Directory):
         """
         Automated Certificate Management Environment (ACME) Profiles Extension
 
-        https://datatracker.ietf.org/doc/draft-aaron-acme-profiles/
+        https://datatracker.ietf.org/doc/draft-ietf-acme-profiles/
+        """
+
+        issuer_domain_names: list[str] = josepy.Field("issuerDomainNames", omitempty=True)
+        """
+        Automated Certificate Management Environment (ACME) Challenge for Persistent DNS TXT Record Validation
+
+        https://datatracker.ietf.org/doc/html/draft-ietf-acme-dns-persist-03
         """
 
 
@@ -314,6 +321,35 @@ except ImportError:
 
         response_cls = TLSALPN01Response
         typ = response_cls.typ
+
+        def validation(self, account_key: JWK, **kwargs: typing.Any):
+            pass
+
+
+try:
+    from acme.challenges import DNSPERSIST01
+except ImportError:
+    import josepy as jose
+    from josepy import JWK
+
+    @ChallengeResponse.register
+    class DNSPERSIST01Response(ChallengeResponse):
+        """ACME dns-persist-01 challenge response."""
+
+        typ = "dns-persist-01"
+
+    @Challenge.register  # pylint: disable=too-many-ancestors
+    class DNSPERSIST01(Challenge):
+        """ACME dns-persist-01 challenge."""
+
+        response_cls = DNSPERSIST01Response
+        typ = response_cls.typ
+
+        url: str = jose.field("url")
+
+        status: typing.Literal["valid", "pending"] = jose.field("status")
+
+        issuer_domain_names: list[str] = jose.field("issuerDomainNames")
 
         def validation(self, account_key: JWK, **kwargs: typing.Any):
             pass

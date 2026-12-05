@@ -206,7 +206,7 @@ tests:
           contact:
             # phone: ''
             email: 'woehler+testproxyclient@luis.uni-hannover.de'
-          challenge_solver:
+          challenge_solvers:
             type: lexicon
             provider_name: fakeprovider
             provider_options:

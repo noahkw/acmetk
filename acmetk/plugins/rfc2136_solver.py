@@ -12,8 +12,9 @@ import josepy.jwk
 
 from acmetk.client.challenge_solver import ChallengeSolver
 from acmetk.client.exceptions import CouldNotCompleteChallenge
+from acmetk.dnshelper import DNSHelper
+from acmetk.models import IdentifierType
 from acmetk.plugin_base import PluginRegistry
-from acmetk.util import DNS01ChallengeHelper
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +26,7 @@ It looks up the zone name using the TSIG credentials on the resolver
 
 
 @PluginRegistry.register_plugin("rfc2136")
-class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
+class RFC2136Client(DNSHelper, ChallengeSolver):
     """
     Manages DNS-01 challenges using RFC 2136 dynamic updates.
 
@@ -35,7 +36,9 @@ class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
     is intended to work with DNS servers supporting the specified protocol.
     """
 
-    class Config(DNS01ChallengeHelper.Config, ChallengeSolver.Config):
+    SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
+
+    class Config(DNSHelper.Config, ChallengeSolver.Config):
         """
         Represents the configuration for the RFC2136 DNS challenge solver.
 
@@ -62,6 +65,7 @@ class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
 
         self.keyring = dns.tsigkeyring.from_text({cfg.keyid: (cfg.alg, cfg.secret)})
         self.resolver = dns.asyncresolver.Resolver(configure=False)
+        self.resolver.port = cfg.port
         self.resolver.nameservers = [cfg.server]
         self.resolver.keyring = self.keyring
         self.resolver.keyname = cfg.keyid
@@ -86,7 +90,7 @@ class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
     async def _run_query(self, msg: dns.update.UpdateMessage):
         s: float = 0.0
         for i in range(5):
-            r = await dns.asyncquery.tcp(q=msg, where=self.resolver.nameservers[0])
+            r = await dns.asyncquery.tcp(q=msg, where=self.resolver.nameservers[0], port=self.resolver.port)
             if r.rcode() == dns.rcode.NOERROR:
                 return
             s += random.randint(10, 30) / 10
@@ -101,11 +105,16 @@ class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
         update = dns.update.Update(zone, keyring=self.keyring)
         return name, update
 
+    @staticmethod
+    def _format_txt_value(text):
+        value = " ".join(f'"{x}"' for x in (text[i : i + 255] for i in range(0, len(text), 255)))
+        return value
+
     async def set_txt_record(self, name: str, text: str, views=None, ttl: int = 60):
         logger.debug("Setting TXT record %s = %s, TTL %d", name, text, ttl)
 
         name, update = await self._update(name)
-        update.add(name, ttl, "TXT", text)
+        update.add(name, ttl, "TXT", self._format_txt_value(text))
 
         await self._run_query(update)
 
@@ -113,7 +122,7 @@ class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
         logger.debug("Deleting TXT record %s = %s", name, text)
 
         name, update = await self._update(name)
-        update.delete(name, "TXT", text)
+        update.delete(name, "TXT", self._format_txt_value(text))
 
         await self._run_query(update)
 

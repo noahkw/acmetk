@@ -10,6 +10,7 @@ dependencies = [
     "aiohttp",
     "aiohttp_jinja2",
     "alembic",
+    "alembic-postgresql-enum",
     "asyncpg",
     "click",
     "cryptography",
@@ -63,6 +64,7 @@ dev = [
     "coverage",
     "pytest",
     "pytest-asyncio",
+    "pytest-mock",
     "html5lib"
 ]
 

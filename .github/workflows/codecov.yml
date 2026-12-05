@@ -28,6 +28,66 @@ jobs:
         ACME_CONFIG_FILE=/etc/acme_server/config.yml
         EOF
 
+    - name: create KNOT things
+      shell: bash
+      run: mkdir -p knot/{config,storage,rundir}
+
+    - name: create config for KNOT
+      shell: bash
+      run: |
+        cat <<EOF>knot/config/knot.conf
+        server:
+          rundir: "/rundir"
+          listen: 0.0.0.0@53
+          listen: ::@53
+
+        log:
+          - target: stdout
+            any: info
+
+        key:
+          - id: update-key
+            algorithm: hmac-sha256
+            secret: Og34ItxlFZkJbsI1GYW6Aklo70tn3wuNIbKgKwXRGkw=
+
+        acl:
+          - id: ddns-acl
+            key: update-key
+            action: update
+
+        zone:
+          - domain: example.com
+            storage: "/storage"
+            file: "example.com.zone"
+            acl: ddns-acl
+          - domain: example.org
+            storage: "/storage"
+            file: "example.org.zone"
+            acl: ddns-acl
+
+
+        EOF
+
+    - name: create dns zone example.com
+      shell: bash
+      run: |
+        cat <<EOF>knot/storage/example.com.zone
+        example.com.        	60	SOA	ns1.example.com. hostmaster.example.com. 2 3600 600 86400 60
+        example.com.        	60	NS	ns1.example.com.
+
+        _validation-persist.example.com. 60     TXT ("authority.example; accountdigest=sha-256/" "5SQm7n6tPh2-PlLbCKGnViTXX5z19SCN4cPGQHSk-kw")
+        _validation-persist.example.com. 60     TXT ("authority.example; accountdigest=sha-256/" "Mek7D8tryj-122hWgE2EyJtdYWmGO84dB6MIROroZMk")
+        ns1.example.com.    	60	A	127.0.0.1
+        EOF
+    - name: create dns zone example.org
+      shell: bash
+      run: |
+        cat <<EOF>knot/storage/example.org.zone
+        example.org.        	60	SOA	ns1.example.org. hostmaster.example.org. 2 3600 600 86400 60
+        example.org.        	60	NS	ns1.example.org.
+        ns1.example.org.    	60	A	127.0.0.1
+        EOF
+
     - name: create docker-compose for unit tests
       shell: bash
       run: |
@@ -44,8 +104,20 @@ jobs:
               POSTGRES_USER: acme-broker
             ports:
               - 55432:5432
-        EOF
 
+          knot:
+            image: cznic/knot:3.6
+            container_name: knot-dns
+            restart: unless-stopped
+            command: knotd -c /config/knot.conf
+            ports:
+              - "1153:53/udp"
+              - "1153:53/tcp"
+            volumes:
+              - ./knot/config:/config:ro
+              - ./knot/storage:/storage:rw
+              - ./knot/rundir:/rundir:rw
+        EOF
 
     - name: Start containers
       run: docker compose --env-file .env -f "docker-compose-tests.yml" up -d
@@ -95,15 +167,18 @@ jobs:
         uv run coverage run --data-file=mgmt.coverage -m unittest "tests/test_mgmt.py"
         uv run coverage run --data-file=chalval_tlsalpn01.coverage -m pytest "tests/challenge_tlsalpn01_test.py"
         uv run coverage run --data-file=chalval_http01.coverage -m pytest "tests/challenge_http01_test.py"
+        uv run coverage run --data-file=chalval_dnspersist01.coverage -m pytest "tests/challenge_dnspersist01_test.py"
         uv sync --extra metrics
         uv run coverage run --data-file=profile.coverage -m pytest "tests/profile_test.py"
         uv run coverage run --data-file=ari.coverage -m pytest "tests/ari_test.py"
         uv run coverage run --data-file=config.coverage -m pytest "tests/config_test.py"
         uv run coverage run --data-file=retryafter.coverage -m pytest "tests/retryafter_test.py"
         uv run coverage run --data-file=nonce.coverage -m pytest "tests/nonce_test.py"
+        uv run coverage run --data-file=persist.coverage -m pytest "tests/persist_test.py"
+        uv run coverage run --data-file=rfc2136.coverage -m pytest "tests/rfc2136_test.py"
         uv sync --extra metrics
         uv run coverage run --data-file=metrics.coverage -m pytest "tests/metrics_test.py"
-        uv run coverage combine --data-file=.coverage ca.coverage eab-ca.coverage broker-ca.coverage mgmt.coverage chalval_tlsalpn01.coverage chalval_http01.coverage profile.coverage config.coverage ari.coverage retryafter.coverage nonce.coverage metrics.coverage
+        uv run coverage combine --data-file=.coverage ca.coverage eab-ca.coverage broker-ca.coverage mgmt.coverage chalval_tlsalpn01.coverage chalval_http01.coverage chalval_dnspersist01.coverage profile.coverage config.coverage ari.coverage retryafter.coverage nonce.coverage persist.coverage rfc2136.coverage metrics.coverage
         uv run coverage xml --data-file=.coverage -o coverage.xml
 
     - name: Upload coverage to Codecov

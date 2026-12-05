@@ -13,7 +13,7 @@ from acme import jws
 from acme.challenges import UnrecognizedChallenge
 from aiohttp import ClientResponse, ClientResponseError, ClientSession
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from pydantic import Field
+from pydantic import Discriminator, Field
 from pydantic_settings import BaseSettings
 
 import acmetk.util
@@ -74,6 +74,12 @@ class ExternalAccountBindingCredentials:
             raise ValueError("Must specify both kid and hmac_key")
 
 
+SolverConfig = typing.Annotated[
+    DummySolver.Config | InfobloxClient.Config | RFC2136Client.Config | LexiconChallengeSolver.Config,
+    Discriminator("type"),
+]
+
+
 class AcmeClient:
     """ACME compliant client."""
 
@@ -86,10 +92,10 @@ class AcmeClient:
         private_key: str
         """path to private key"""
 
-        challenge_solver: (
-            DummySolver.Config | InfobloxClient.Config | RFC2136Client.Config | LexiconChallengeSolver.Config
-        ) = Field(discriminator="type")
-        """challenge solver specific configuration"""
+        #        challenge_solver: SolverConfig
+
+        challenge_solvers: list[SolverConfig]
+        """challenge solver specific configurations"""
 
         contact: dict[str, str] = Field(default_factory=dict)
         """contact info to supply on registration"""
@@ -136,15 +142,16 @@ class AcmeClient:
 
         self._directory: acme.messages.Directory = None
         self._nonces = set()
-        self._account = None
+        self._account: messages.Account | None = None
 
-        self._challenge_solvers = {}
+        self._challenge_solvers: dict[ChallengeType, ChallengeSolver] = {}
         self.eab_credentials = (cfg.kid, cfg.hmac_key)
 
-        solver_cfg = cfg.challenge_solver
-        solver_cls = ChallengeSolverRegistry.get_plugin(solver_cfg.type)
-        solver = solver_cls(solver_cfg)
-        self.register_challenge_solver(solver)
+        for solver_cfg in cfg.challenge_solvers:
+            solver_cls = ChallengeSolverRegistry.get_plugin(solver_cfg.type)
+            solver = solver_cls(solver_cfg)
+            solver._client = self
+            self.register_challenge_solver(solver)
 
     @property
     def eab_credentials(self) -> ExternalAccountBindingCredentials:
@@ -457,6 +464,16 @@ class AcmeClient:
 
         possible_types: set[ChallengeType] = self._challenge_solvers.keys() & challenge_types
 
+        for solver in self._challenge_solvers.values():
+            for authorization in authorizations:
+                possible = [
+                    await solver.possible_challenge(identifier=authorization.identifier, challenge=challenge)
+                    for challenge in authorization.challenges
+                ]
+                if not any(possible):
+                    possible_types -= solver.SUPPORTED_CHALLENGES
+                    break
+
         if len(possible_types) == 0:
             raise ValueError(
                 f"The server offered the following challenge types but there is no solver "
@@ -550,7 +567,7 @@ class AcmeClient:
         try:
             async with asyncio.TaskGroup() as tg:
                 for _, challenge in challenges:
-                    tg.create_task(self.challenge_validate(challenge))
+                    tg.create_task(solver.validate_challenge(identifier, challenge))
         except* CouldNotCompleteChallenge as eg:
             raise eg.exceptions[0]
 
@@ -584,14 +601,17 @@ class AcmeClient:
             raise CouldNotCompleteChallenge(challenge)
         return acme.messages.ChallengeBody.from_json(data)
 
-    async def challenge_validate(self, challenge: acme.messages.ChallengeBody) -> None:
+    async def challenge_validate(
+        self, challenge: acme.messages.ChallengeBody, obj: josepy.JSONDeSerializable | None = None
+    ) -> None:
         """Initiates the given challenge's validation.
 
         :param challenge: The challenge.
+        :param obj: optional json object
         :raises: :class:`CouldNotCompleteChallenge` If the challenge does not exist.
         """
         try:
-            await self._signed_request(None, challenge.uri, post_as_get=False)
+            await self._signed_request(obj, challenge.uri, post_as_get=False)
         except Exception:
             raise CouldNotCompleteChallenge(challenge)
 
@@ -670,6 +690,7 @@ class AcmeClient:
             if self._challenge_solvers.get(challenge_type):
                 raise ValueError(f"A challenge solver for type {challenge_type} is already registered")
             else:
+                challenge_solver._client = self
                 self._challenge_solvers[challenge_type] = challenge_solver
 
     async def _poll_until(

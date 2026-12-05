@@ -43,6 +43,7 @@ from acmetk.models import messages
 from acmetk.plugin_base import PluginRegistry
 from acmetk.server import ChallengeValidator
 from acmetk.server.base import ServiceBase
+from acmetk.server.challenge_validator import DNSPERSIST01ChallengeValidator
 from acmetk.server.external_account_binding import AcmeEABMixin
 from acmetk.server.management import AcmeManagementMixin
 from acmetk.server.metrics import PrometheusMetricsMixin
@@ -99,6 +100,31 @@ async def on_cleanup(app: web.Application):
 class ConfigRetryAfter(BaseSettings):
     authz: int = 3
     order: int = 7
+
+
+class ConfigPersist(abc.ABC):
+    issuerDomainNames: list[str]
+
+
+from pydantic import Discriminator
+
+from acmetk.server.challenge_validator import (
+    DNS01ChallengeValidator,
+    DummyValidator,
+    Http01ChallengeValidator,
+    RequestIPDNSChallengeValidator,
+    TLSALPN01ChallengeValidator,
+)
+
+ValidatorConfig = typing.Annotated[
+    DummyValidator.Config
+    | Http01ChallengeValidator.Config
+    | TLSALPN01ChallengeValidator.Config
+    | DNS01ChallengeValidator.Config
+    | DNSPERSIST01ChallengeValidator.Config
+    | RequestIPDNSChallengeValidator.Config,
+    Discriminator("type"),
+]
 
 
 class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, ServiceBase, abc.ABC):
@@ -187,9 +213,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         """
         allow wildcard certificates
         """
-        challenge_validators: list[typing.Literal["dns01", "http01", "tlsalpn01", "requestipdns", "dummy"]] = Field(
-            default_factory=list
-        )
+        challenge_validators: list[ValidatorConfig] = Field(default_factory=list)
         """
         list of challenge validators to use for validation
         """
@@ -309,7 +333,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         self._challenge_validators: dict[str, ChallengeValidator] = {}
 
         self.register_challenge_validators(
-            [ChallengeValidatorRegistry.get_plugin(name)() for name in cfg.challenge_validators]
+            [ChallengeValidatorRegistry.get_plugin(cv.type)(cv) for cv in cfg.challenge_validators]
         )
 
     async def on_startup(self, app: web.Application):
@@ -422,6 +446,10 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
     @property
     def _supported_challenges(self):
         return self._challenge_validators.keys()
+
+    @property
+    def persist(self) -> ConfigPersist:
+        raise NotImplementedError()
 
     def _response(self, request: web.Request, data=None, text=None, *args, **kwargs) -> web.Response:
         if data and text:
@@ -705,9 +733,16 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
                 "profiles": {
                     "classic": "https://datatracker.ietf.org/doc/draft-aaron-acme-profiles/",
                     "shortlived": "https://letsencrypt.org/2025/01/16/6-day-and-ip-certs/",
-                }
+                },
             },
         }
+
+        if (p := self.persist) is not None:
+            directory["meta"].update(
+                {
+                    "issuerDomainNames": p.issuerDomainNames,
+                }
+            )
 
         if self._tos_url:
             directory["meta"]["termsOfService"] = self._tos_url
@@ -1441,6 +1476,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         try:
             response = await handler(request)
         except acme.messages.Error as error:
+            logger.exception("raisy")
             serialized = error.json_dumps()
             logger.debug("Returned ACME error: %s", serialized)
             return self._response(
@@ -1481,6 +1517,8 @@ class AcmeCA(AcmeServerBase):
         The private key of the CA.
         """
 
+    _c: Config
+
     def __init__(self, cfg: Config):
         super().__init__(cfg=cfg)
 
@@ -1489,6 +1527,12 @@ class AcmeCA(AcmeServerBase):
 
         with open(cfg.private_key, "rb") as pem:
             self._private_key = serialization.load_pem_private_key(pem.read(), None)
+
+    @property
+    def persist(self) -> ConfigPersist:
+        if (dp := self._challenge_validators.get("dns-persist-01")) is None:
+            return None
+        return dp._c
 
     async def handle_order_finalize(self, request: web.Request, account_id: str, order_id: str):
         """Method that handles the actual finalization of an order.
@@ -1567,6 +1611,11 @@ class AcmeRelayBase(AcmeServerBase):
     async def on_shutdown(self, app: web.Application):
         await super().on_shutdown(app)
         await self._client.close()
+
+    @property
+    def persist(self) -> ConfigPersist:
+        cv: DNSPERSIST01ChallengeValidator = self._challenge_validators["dns-persist-01"]
+        return cv._c
 
     async def directory(self, request: web.Request) -> web.Response:
         directory = self._directory_data(request)

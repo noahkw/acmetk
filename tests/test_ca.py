@@ -125,7 +125,7 @@ class TestCA(TestAcme):
         await super().asyncSetUp()
 
         runner, ca = await AcmeCA.runner(
-            AcmeCA.Config(**self.config_sec["services"]["ca"], challenge_validators=["dummy"])
+            AcmeCA.Config(**self.config_sec["services"]["ca"], challenge_validators=[{"type": "dummy"}])
         )
         await ca._db._recreate()
 
@@ -470,7 +470,7 @@ class TestOurClient:
                 private_key=str(key_path),
                 contact={"email": email},
                 server_cert=self.config_sec.get("client", {}).get("server_cert", ""),
-                challenge_solver={"type": "dummy"},
+                challenge_solvers=[{"type": "dummy"}],
             )
         )
 

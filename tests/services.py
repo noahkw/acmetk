@@ -5,7 +5,9 @@ from yarl import URL
 
 import acmetk.util
 from acmetk import AcmeBroker, AcmeCA, AcmeProxy
+from acmetk.plugin_base import PluginRegistry
 from acmetk.server import AcmeRelayBase, AcmeServerBase
+from acmetk.server.challenge_validator import Challenge, ChallengeValidator
 from acmetk.server.metrics import PrometheusMetricsMixin
 
 
@@ -39,6 +41,20 @@ class TestService:
     @property
     def directory(self) -> URL:
         return URL(next(iter(self.runner.sites)).name).with_path("directory")
+
+
+@PluginRegistry.register_plugin("invalid")
+class InvalidValidator(ChallengeValidator):
+    """Does not do any validation and reports every challenge as valid."""
+
+    SUPPORTED_CHALLENGES = frozenset(["dns-persist-01"])
+    """The types of challenges that the validator supports."""
+
+    async def validate_challenge(self, challenge: Challenge, **kwargs):
+        pass
+
+
+from acmetk.server.challenge_validator import DummyValidator
 
 
 class CAService(TestService):
@@ -84,10 +100,10 @@ class RelayService(TestService):
             client=acmetk.AcmeClient.Config(
                 private_key=str(config.private_key),
                 directory=f"http://{config.hostname}:{config.port}/ca/directory",
-                challenge_solver={"type": "dummy"},
+                challenge_solvers=[{"type": "dummy"}],
                 contact={"email": "acmetk@example.org"},
             ),
-            challenge_validators=["dummy"],
+            challenge_validators=[DummyValidator.Config(issuerDomainNames=["authority.example"])],
             db=db.format(database="acme-broker"),
             metrics=PrometheusMetricsMixin.Config(enable=True),
         )

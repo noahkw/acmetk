@@ -1,6 +1,4 @@
-import asyncio
 import base64
-import contextlib
 import cProfile
 import inspect
 import ipaddress
@@ -12,113 +10,19 @@ from pathlib import Path
 from time import perf_counter
 
 import aiohttp.web
-import dns.asyncresolver
+import josepy.jwk
 import yarl
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509 import NameOID
-from pydantic import Field
-from pydantic_settings import BaseSettings
 
 logger = logging.getLogger(__name__)
 if typing.TYPE_CHECKING:
     import cryptography
 
+
 KEY_FILE_MODE = 0o600
-
-
-class DNS01ChallengeHelper:
-    """Baseclass for DNS Challenge Solvers & Validators
-
-    Provides the methods to query the TXT records and wait for the propagation to succeed
-    """
-
-    SUPPORTED_CHALLENGES = frozenset()
-    """The types of challenges that the solver supports."""
-
-    POLLING_DELAY = 1.0
-    """Time in seconds between consecutive DNS requests."""
-
-    POLLING_TIMEOUT = 60.0 * 5
-    """Time in seconds after which placing the TXT record is considered a failure."""
-
-    DEFAULT_DNS_SERVERS: typing.ClassVar = ["1.1.1.1", "8.8.8.8"]
-    """The DNS servers to use if none are specified during initialization."""
-
-    class Config(BaseSettings):
-        dns_servers: list[str] = Field(default_factory=lambda: list(DNS01ChallengeHelper.DEFAULT_DNS_SERVERS))
-        """
-        The DNS servers to used to verify the DNS changes propagated.
-        """
-        polling_delay: float = Field(default_factory=lambda: DNS01ChallengeHelper.POLLING_DELAY)
-        """
-        Delay in seconds between consecutive DNS propagation queries.
-        """
-        polling_timeout: float = Field(default_factory=lambda: DNS01ChallengeHelper.POLLING_TIMEOUT)
-        """
-        Timeout in seconds after which placing the TXT record is considered a failure.
-        """
-
-    def __init__(self, helper: Config, **kwargs):
-        super().__init__(**kwargs)
-
-        if not DNS01ChallengeHelper.SUPPORTED_CHALLENGES:
-            from acmetk.models.challenge import ChallengeType
-
-            DNS01ChallengeHelper.SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_01])
-
-        self.__c: DNS01ChallengeHelper.Config = helper
-        self._loop = asyncio.get_event_loop()
-        self._resolvers = []
-
-        for nameserver in helper.dns_servers:
-            resolver = dns.asyncresolver.Resolver()
-            resolver.nameservers = [nameserver]
-            self._resolvers.append(resolver)
-
-    @staticmethod
-    async def _query_txt_record(resolver: dns.asyncresolver.Resolver, name: str) -> tuple[str, set[str]]:
-        """Queries a DNS TXT record.
-
-        :param resolver: The DNS resolver to use.
-        :param name: Name of the TXT record to query.
-        :return: Set of strings stored in the TXT record.
-        """
-        txt_records = []
-
-        with contextlib.suppress(dns.asyncresolver.NXDOMAIN, dns.asyncresolver.NoAnswer):
-            resp = await resolver.resolve(name, "TXT")
-
-            for records in resp.rrset.items:
-                txt_records.extend([record.decode() for record in records.strings])
-
-        return resolver.nameservers[0], set(txt_records)
-
-    async def query_txt_records(self, name: str, text: str) -> tuple[bool, set[str]]:
-        result_set: list[tuple[str, set[str]]] = await asyncio.gather(
-            *[self._query_txt_record(resolver, name) for resolver in self._resolvers]
-        )
-        record_sets: dict[str, set[str]] = dict(result_set)
-
-        missing = set()
-        for xname, records in record_sets.items():
-            if text not in records:
-                missing.add(xname)
-
-        if missing:
-            return False, missing
-
-        return True, missing
-
-    async def _query_until_completed(self, name: str, text: str) -> None:
-        """For ChallengeSolvers - wait until the change is propagated."""
-        while True:
-            done, missing = await self.query_txt_records(name, text)
-            if done is True:
-                return
-            logger.debug(f"{name} does not have TXT {text} yet. Retrying (name servers missing record: {missing})")
-            await asyncio.sleep(self.__c.polling_delay)
 
 
 def generate_csr(CN: str, private_key: rsa.RSAPrivateKey, path: Path, sans: list[str]):
@@ -348,6 +252,10 @@ class base64url:
     def decode(data: bytes) -> bytes:
         pad = b"=" * (4 - (len(data) % 4))
         return base64.urlsafe_b64decode(data + pad)
+
+
+def thumbprint(key: josepy.jwk.JWK) -> str:
+    return base64url.encode(key.thumbprint()).decode()
 
 
 class CertID:

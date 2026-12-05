@@ -13,12 +13,14 @@ import typing
 import acme.messages
 import aiohttp.web
 import dns.asyncresolver
+import pydantic_settings
 import yarl
 from cryptography import x509
+from pydantic import Field
 
+from acmetk.dnshelper import DNSHelper
 from acmetk.models import Challenge, ChallengeType
 from acmetk.plugin_base import PluginRegistry
-from acmetk.util import DNS01ChallengeHelper
 
 logger = logging.getLogger(__name__)
 
@@ -26,13 +28,14 @@ logger = logging.getLogger(__name__)
 class CouldNotValidateChallenge(Exception):
     """Exception that is raised when any given challenge could not be validated."""
 
-    def __init__(self, *args, detail=None):
+    def __init__(self, code, *args, detail=None):
         super().__init__(*args)
+        self.code = code
         self.detail = detail
 
     def to_acme_error(self):
-        return acme.messages.Error(
-            typ="CouldNotValidateChallenge",
+        return acme.messages.Error.with_code(
+            self.code,
             title="Challenge validation failed",
             detail=self.detail,
         )
@@ -51,6 +54,16 @@ class ChallengeValidator(abc.ABC):
     SUPPORTED_CHALLENGES: typing.Iterable[ChallengeType]
     """The types of challenges that the challenge validator implementation supports."""
 
+    class Config(pydantic_settings.BaseSettings):
+        type: typing.Literal["invalid"] = "invalid"
+
+    _c: Config
+
+    def __init__(self, cfg: Config, **kwargs):
+        super().__init__(**kwargs)
+        assert isinstance(cfg, ChallengeValidator.Config)
+        self._c = cfg
+
     @abc.abstractmethod
     async def validate_challenge(self, challenge: Challenge, **kwargs):
         """Validates the given challenge.
@@ -66,13 +79,21 @@ class ChallengeValidator(abc.ABC):
 @PluginRegistry.register_plugin("http01")
 class Http01ChallengeValidator(ChallengeValidator):
     DEFAULT_PORT: int = 80
+    """Default http port."""
+
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.HTTP_01])
     """The types of challenges that the validator supports."""
 
-    def __init__(self, port: int = 80) -> None:
-        super().__init__()
-        self._port = port
+    class Config(ChallengeValidator.Config):
+        type: typing.Literal["http01"] = "http01"
+
+        port: int = Field(default_factory=lambda: TLSALPN01ChallengeValidator.DEFAULT_PORT)
         """Choosing the port is required for unit testing."""
+
+    _c: Config
+
+    def __init__(self, cfg: ChallengeValidator.Config) -> None:
+        super().__init__(cfg=cfg)
 
     async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
         """Validates the given challenge.
@@ -95,8 +116,8 @@ class Http01ChallengeValidator(ChallengeValidator):
         try:
             async with aiohttp.ClientSession() as session:
                 url = yarl.URL(f"http://{identifier}/.well-known/acme-challenge/{challenge.token}")
-                if self._port != self.DEFAULT_PORT:
-                    url = url.with_port(self._port)
+                if self._c.port != self.DEFAULT_PORT:
+                    url = url.with_port(self._c.port)
                 logger.info(
                     "Validating %s challenge %s at %s",
                     challenge.type,
@@ -106,35 +127,45 @@ class Http01ChallengeValidator(ChallengeValidator):
                 async with session.get(url) as response:
                     if response.status != 200:
                         raise CouldNotValidateChallenge(
+                            code="unauthorized",
                             detail=f"Validation of challenge {challenge.challenge_id} failed; "
-                            + f"http_status {response.status}"
+                            + f"http_status {response.status}",
                         )
                     data = await response.text()
                     if data != challenge.keyAuthorization:
                         raise CouldNotValidateChallenge(
+                            code="incorrectResponse",
                             detail=f"Validation of challenge {challenge.challenge_id} failed; "
-                            + f"token mismatch {challenge.keyAuthorization} != {data}"
+                            + f"token mismatch {challenge.keyAuthorization} != {data}",
                         )
         except CouldNotValidateChallenge:
             raise
         except Exception as e:
             raise CouldNotValidateChallenge(
-                detail=f"Validation of challenge {challenge.challenge_id} failed; {e!s}"
+                code="connection", detail=f"Validation of challenge {challenge.challenge_id} failed; {e!s}"
             ) from e
 
 
 @PluginRegistry.register_plugin("tlsalpn01")
 class TLSALPN01ChallengeValidator(ChallengeValidator):
+    DEFAULT_PORT: int = 443
+    """Default https port."""
+
     PE_ACMEIDENTIFIER = "1.3.6.1.5.5.7.1.31"
     """OID for the Certificate Extension"""
 
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.TLS_ALPN_01])
     """The types of challenges that the validator supports."""
 
-    def __init__(self, port: int = 443) -> None:
-        super().__init__()
-        self._port = port
+    class Config(ChallengeValidator.Config):
+        type: typing.Literal["tlsalpn01"] = "tlsalpn01"
+        port: int = Field(default_factory=lambda: TLSALPN01ChallengeValidator.DEFAULT_PORT)
         """Choosing the port is required for unit testing."""
+
+    _c: Config
+
+    def __init__(self, cfg: ChallengeValidator.Config) -> None:
+        super().__init__(cfg=cfg)
 
     async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
         """Validates the given challenge.
@@ -163,9 +194,9 @@ class TLSALPN01ChallengeValidator(ChallengeValidator):
             )
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
-            logger.debug("Connecting to %s:%d", identifier, self._port)
+            logger.debug("Connecting to %s:%d", identifier, self._c.port)
 
-            _reader, writer = await asyncio.wait_for(asyncio.open_connection(identifier, self._port, ssl=ctx), 20)
+            _reader, writer = await asyncio.wait_for(asyncio.open_connection(identifier, self._c.port, ssl=ctx), 20)
 
             cert: x509.Certificate = x509.load_der_x509_certificate(
                 writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
@@ -178,22 +209,28 @@ class TLSALPN01ChallengeValidator(ChallengeValidator):
             expect = hashlib.sha256(challenge.keyAuthorization.encode()).digest()
             if value != expect:
                 raise ValueError((expect.hex(sep=":"), value.hex(sep=":")))
-        except Exception as e:
+        except (OSError, ssl.SSLError) as e0:
             raise CouldNotValidateChallenge(
-                detail=f"Validation of challenge {challenge.challenge_id} failed; {e}"
-            ) from e
+                code="connection", detail=f"Validation of challenge {challenge.challenge_id} failed; {e0}"
+            ) from e0
+        except ValueError as e1:
+            raise CouldNotValidateChallenge(
+                code="incorrectResponse", detail=f"Validation of challenge {challenge.challenge_id} failed; {e1}"
+            ) from e1
 
 
 @PluginRegistry.register_plugin("dns01")
-class DNS01ChallengeValidator(DNS01ChallengeHelper, ChallengeValidator):
-    DEFAULT_PORT: int = 53
+class DNS01ChallengeValidator(DNSHelper, ChallengeValidator):
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_01])
     """The types of challenges that the validator supports."""
 
-    def __init__(self, port: int = 53) -> None:
-        super().__init__()
-        self._port = port
-        """Choosing the port is required for unit testing."""
+    class Config(ChallengeValidator.Config, DNSHelper.Config):
+        type: typing.Literal["dns01"] = "dns01"
+
+    _c: Config
+
+    def __init__(self, cfg: "DNS01ChallengeValidator.Config") -> None:
+        super().__init__(cfg=cfg, helper=cfg)
 
     async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
         """Validates the given challenge.
@@ -214,12 +251,57 @@ class DNS01ChallengeValidator(DNS01ChallengeHelper, ChallengeValidator):
             name,
         )
 
-        done, missing = await self.query_txt_records(name, challenge.keyAuthorization)
+        done, missing = await self.query_dns01_records(name, challenge.keyAuthorization)
 
         if done is False:
             raise CouldNotValidateChallenge(
-                detail=f"Validation of challenge {challenge.challenge_id} failed; record is missing on {missing}"
+                code="dns",
+                detail=f"Validation of challenge {challenge.challenge_id} failed; record is missing on {missing}",
             )
+
+
+@PluginRegistry.register_plugin("dnspersist01")
+class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
+    SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_PERSIST_01])
+    """The types of challenges that the validator supports."""
+
+    class Config(ChallengeValidator.Config, DNSHelper.Config):
+        type: typing.Literal["dnspersist01"] = "dnspersist01"
+        issuerDomainNames: list[str]
+
+    _c: Config
+
+    def __init__(self, cfg: "DNSPERSIST01ChallengeValidator.Config") -> None:
+        super().__init__(cfg=cfg, helper=cfg)
+
+    async def validate_challenge(self, challenge: Challenge, request: aiohttp.web.Request = None):
+        """Validates the given challenge.
+
+        This method takes a challenge of :class:`ChallengeType` *DNS_01*
+        and validates according to it.
+
+        :param challenge: The challenge to be validated
+        :param request: The request to be validated
+        :raises: :class:`CouldNotValidateChallenge` If the validation failed
+        """
+        domain_name = challenge.authorization.identifier.value
+
+        logger.debug(
+            "Validating %s challenge %s for identifier %s",
+            challenge.type,
+            challenge.challenge_id,
+            domain_name,
+        )
+        from acmetk.server import AcmeServerBase
+        from acmetk.util import thumbprint, url_for
+
+        account_URL = url_for(request, "accounts", account_id=str(challenge.account_of.account_id))
+        key = thumbprint(challenge.account_of.key)
+        issuer_domain_names = request.app[AcmeServerBase.ServerKey].persist.issuerDomainNames
+
+        r = await self.query_dnspersist01_records(domain_name, key, account_URL, issuer_domain_names)
+        if r is None:
+            raise CouldNotValidateChallenge(code="incorrectResponse", detail="No valid records identified.")
 
 
 @PluginRegistry.register_plugin("requestipdns")
@@ -234,6 +316,11 @@ class RequestIPDNSChallengeValidator(ChallengeValidator):
 
     SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_01, ChallengeType.HTTP_01])
     """The types of challenges that the validator supports."""
+
+    class Config(ChallengeValidator.Config):
+        type: typing.Literal["requestipdns"]
+
+    _c: Config
 
     async def _query_record(self, name: str, type_: typing.Literal["A", "AAAA"]):
         resolved_ips = []
@@ -297,7 +384,7 @@ class RequestIPDNSChallengeValidator(ChallengeValidator):
             )
 
             raise CouldNotValidateChallenge(
-                detail=f"Identifier '{identifier}' does not resolve to host IP '{actual_ip}'."
+                code="dns", detail=f"Identifier '{identifier}' does not resolve to host IP '{actual_ip}'."
             )
 
 
@@ -305,8 +392,16 @@ class RequestIPDNSChallengeValidator(ChallengeValidator):
 class DummyValidator(ChallengeValidator):
     """Does not do any validation and reports every challenge as valid."""
 
-    SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_01, ChallengeType.HTTP_01, ChallengeType.TLS_ALPN_01])
+    SUPPORTED_CHALLENGES = frozenset(
+        [ChallengeType.DNS_01, ChallengeType.HTTP_01, ChallengeType.TLS_ALPN_01, ChallengeType.DNS_PERSIST_01]
+    )
     """The types of challenges that the validator supports."""
+
+    class Config(ChallengeValidator.Config):
+        type: typing.Literal["dummy"] = "dummy"
+        issuerDomainNames: list[str] = Field(default_factory=lambda: ["nodefault"])
+
+    _c: Config
 
     async def validate_challenge(self, challenge: Challenge, **kwargs):
         """Does not validate the given challenge.
