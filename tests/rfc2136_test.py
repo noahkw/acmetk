@@ -4,6 +4,7 @@ from acme.challenges import DNS01
 from acme.messages import ChallengeBody, Identifier, IdentifierType
 
 from acmetk.plugins.rfc2136_solver import RFC2136Client
+from acmetk.util import thumbprint
 
 
 @pytest.mark.asyncio
@@ -13,7 +14,7 @@ async def test_rfc2136_client(rfc7517a2, rfc2136cfg):
     """
     TOKEN = b"evaGxfADs6pSRb2LAv9IZf17Dt3juxGJ-PCt92wr-oA"
     DOMAIN = "www.example.org"
-    assert josepy.b64encode(rfc7517a2.thumbprint()) == b"cn-I_WNMClehiVp51i_0VpOENW1upEerA8sEam5hn-s"
+    assert thumbprint(rfc7517a2) == b"cn-I_WNMClehiVp51i_0VpOENW1upEerA8sEam5hn-s"
 
     client = RFC2136Client(rfc2136cfg)
 

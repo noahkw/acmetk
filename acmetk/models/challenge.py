@@ -10,7 +10,7 @@ from sqlalchemy.orm import relationship
 
 import acmetk.server.challenge_validator
 
-from ..util import base64url, url_for
+from ..util import thumbprint, url_for
 from .base import AcmeErrorType, Entity, Serializer
 from .identifier import IdentifierType
 
@@ -199,4 +199,4 @@ class Challenge(Entity, Serializer):
             keyAuthorization = token || '.' || base64url(Thumbprint(accountKey))
             …
         """
-        return f"{self.token}.{base64url.encode(self.account_of.key.thumbprint()).decode()}"
+        return f"{self.token}.{thumbprint(self.account_of.key)}"

@@ -293,10 +293,10 @@ class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
             domain_name,
         )
         from acmetk.server import AcmeServerBase
-        from acmetk.util import base64url, url_for
+        from acmetk.util import thumbprint, url_for
 
         account_URL = url_for(request, "accounts", account_id=str(challenge.account_of.account_id))
-        key = base64url.encode(challenge.account_of.key.thumbprint()).decode()
+        key = thumbprint(challenge.account_of.key)
         issuer_domain_names = request.app[AcmeServerBase.ServerKey].persist.issuerDomainNames
 
         r = await self.query_dnspersist01_records(domain_name, key, account_URL, issuer_domain_names)

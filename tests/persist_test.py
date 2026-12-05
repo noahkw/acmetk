@@ -1,10 +1,10 @@
 import json
 
-import josepy
 import pytest
 
 from acmetk.dnshelper import PersistDigest, PersistRecord
 from acmetk.models.messages import DNSPERSIST01
+from acmetk.util import thumbprint
 
 
 def test_record():
@@ -38,13 +38,12 @@ def test_hashed_uri(rfc7517a):
     """
     c.f. https://datatracker.ietf.org/doc/html/draft-ietf-acme-dns-persist-03#hashed-uri-example
     """
-    import josepy
 
     domain_name = "example.com"
     key = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
     account_URL = "https://ca.example/acct/123"
 
-    assert josepy.b64encode(rfc7517a.thumbprint()).decode() == key
+    assert thumbprint(rfc7517a) == key
 
     pd = PersistDigest(domain_name, key, account_URL)
     assert pd.verify("sha-256/5SQm7n6tPh2-PlLbCKGnViTXX5z19SCN4cPGQHSk-kw")
@@ -109,9 +108,7 @@ async def test_policy_wildcard(tmp_path_factory, rfc7517a, rfc2136cfg):
     v = PersistRecord(
         name,
         issuer_domain_name="authority.example",
-        accountdigest=PersistDigest(
-            "example.com", josepy.b64encode(key.thumbprint()).decode(), ac.client._account.kid
-        ).calc("sha-256"),
+        accountdigest=PersistDigest("example.com", thumbprint(key), ac.client._account.kid).calc("sha-256"),
         policy="wildcard",
     )
 

@@ -9,7 +9,7 @@ from acmetk.dnshelper import DNSHelper
 from acmetk.models import ChallengeType, IdentifierType
 from acmetk.models.messages import DNSPERSIST01
 from acmetk.plugin_base import PluginRegistry
-from acmetk.util import base64url
+from acmetk.util import thumbprint
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +58,7 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
                 """3. The domain name MUST NOT have a trailing dot."""
                 return False
 
-        key = base64url.encode(self._client._private_key.thumbprint()).decode()
+        key = thumbprint(self._client._private_key)
         r = await self.query_dnspersist01_records(
             identifier.value, key, self._client._account.kid, c.issuer_domain_names
         )
@@ -81,7 +81,7 @@ class DNSPersistClient(DNSHelper, ChallengeSolver):
         return True
 
     async def validate_challenge(self, identifier: acme.messages.Identifier, challenge: acme.messages.ChallengeBody):
-        key = base64url.encode(self._client._private_key.thumbprint()).decode()
+        key = thumbprint(self._client._private_key)
         r: DNSHelper.PersistRecord = await self.query_dnspersist01_records(
             identifier.value, key, self._client._account.kid, challenge.chall.issuer_domain_names
         )
