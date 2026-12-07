@@ -10,10 +10,10 @@ import acme.messages
 import aiohttp
 import josepy
 from acme import jws
-from acme.challenges import UnrecognizedChallenge
+from acme.challenges import ChallengeResponse, UnrecognizedChallenge
 from aiohttp import ClientResponse, ClientResponseError, ClientSession
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from pydantic import Field
+from pydantic import Discriminator, Field
 from pydantic_settings import BaseSettings
 
 import acmetk.util
@@ -74,6 +74,15 @@ class ExternalAccountBindingCredentials:
             raise ValueError("Must specify both kid and hmac_key")
 
 
+SolverConfig = typing.Annotated[
+    DummySolver.Config
+    | InfobloxClient.Config
+    | RFC2136Client.Config
+    | LexiconChallengeSolver.Config,
+    Discriminator("type"),
+]
+
+
 class AcmeClient:
     """ACME compliant client."""
 
@@ -86,10 +95,10 @@ class AcmeClient:
         private_key: str
         """path to private key"""
 
-        challenge_solver: (
-            DummySolver.Config | InfobloxClient.Config | RFC2136Client.Config | LexiconChallengeSolver.Config
-        ) = Field(discriminator="type")
-        """challenge solver specific configuration"""
+        #        challenge_solver: SolverConfig
+
+        challenge_solvers: list[SolverConfig]
+        """challenge solver specific configurations"""
 
         contact: dict[str, str] = Field(default_factory=dict)
         """contact info to supply on registration"""
@@ -136,15 +145,16 @@ class AcmeClient:
 
         self._directory: acme.messages.Directory = None
         self._nonces = set()
-        self._account = None
+        self._account: messages.Account | None = None
 
-        self._challenge_solvers = {}
+        self._challenge_solvers: dict[ChallengeType, ChallengeSolver] = {}
         self.eab_credentials = (cfg.kid, cfg.hmac_key)
 
-        solver_cfg = cfg.challenge_solver
-        solver_cls = ChallengeSolverRegistry.get_plugin(solver_cfg.type)
-        solver = solver_cls(solver_cfg)
-        self.register_challenge_solver(solver)
+        for solver_cfg in cfg.challenge_solvers:
+            solver_cls = ChallengeSolverRegistry.get_plugin(solver_cfg.type)
+            solver = solver_cls(solver_cfg)
+            solver._client = self
+            self.register_challenge_solver(solver)
 
     @property
     def eab_credentials(self) -> ExternalAccountBindingCredentials:
@@ -457,6 +467,16 @@ class AcmeClient:
 
         possible_types: set[ChallengeType] = self._challenge_solvers.keys() & challenge_types
 
+        for solver in self._challenge_solvers.values():
+            for authorization in authorizations:
+                possible = [
+                    await solver.possible_challenge(authorization.identifier, challenge, authorization.wildcard)
+                    for challenge in authorization.challenges
+                ]
+                if not any(possible):
+                    possible_types -= solver.SUPPORTED_CHALLENGES
+                    break
+
         if len(possible_types) == 0:
             raise ValueError(
                 f"The server offered the following challenge types but there is no solver "
@@ -471,12 +491,12 @@ class AcmeClient:
             type(solver).__name__,
         )
 
-        challenges_to_complete: list[tuple[acme.messages.Identifier, acme.messages.ChallengeBody]] = []
+        challenges_to_complete: list[tuple[acme.messages.Authorization, acme.messages.ChallengeBody]] = []
 
         for authorization in authorizations:
             for challenge in authorization.challenges:
                 if challenge.chall.typ == chosen_challenge_type.value:
-                    challenges_to_complete.append((authorization.identifier, challenge))
+                    challenges_to_complete.append((authorization, challenge))
                     break
 
         try:
@@ -507,31 +527,39 @@ class AcmeClient:
     async def challenges_cleanup(
         self,
         solver: ChallengeSolver,
-        challenges: list[tuple[acme.messages.Identifier, acme.messages.ChallengeBody]],
+        challenges: list[tuple[acme.messages.Authorization, acme.messages.ChallengeBody, bool]],
     ):
         """Cleans up after the challenges leveraging the given solver.
 
         :param solver: The challenge solver to use.
         :param challenges: List of identifier, challenge tuples to clean up after."""
         async with asyncio.TaskGroup() as tg:
-            for identifier, challenge in challenges:
+            for authorization, challenge in challenges:
 
                 async def shield(
                     coro: Awaitable,
-                    identifier: acme.messages.Identifier = identifier,
+                    authorization: acme.messages.Authorization = authorization,
                     challenge: acme.messages.ChallengeBody = challenge,
                 ):
                     try:
                         return await coro
                     except Exception:
-                        logger.exception(f"cleanup {solver.__class__.__name__} {identifier} {challenge} failed")
+                        logger.exception(
+                            f"cleanup {solver.__class__.__name__} {authorization.identifier} {challenge} failed"
+                        )
 
-                tg.create_task(shield(solver.cleanup_challenge(self._private_key, identifier, challenge)))
+                tg.create_task(
+                    shield(
+                        solver.cleanup_challenge(
+                            self._private_key, authorization.identifier, challenge, authorization.wildcard
+                        )
+                    )
+                )
 
     async def challenges_complete(
         self,
         solver: ChallengeSolver,
-        challenges: list[tuple[acme.messages.Identifier, acme.messages.ChallengeBody]],
+        challenges: list[tuple[acme.messages.Authorization, acme.messages.ChallengeBody]],
     ):
         """Attempts to complete the challenges leveraging the given solver.
 
@@ -542,15 +570,21 @@ class AcmeClient:
         # Complete the pending challenges
         try:
             async with asyncio.TaskGroup() as tg:
-                for identifier, challenge in challenges:
-                    tg.create_task(solver.complete_challenge(self._private_key, identifier, challenge))
+                for authorization, challenge in challenges:
+                    tg.create_task(
+                        solver.complete_challenge(
+                            self._private_key, authorization.identifier, challenge, authorization.wildcard
+                        )
+                    )
         except* CouldNotCompleteChallenge as eg:
             raise eg.exceptions[0]
 
         try:
             async with asyncio.TaskGroup() as tg:
-                for _, challenge in challenges:
-                    tg.create_task(self.challenge_validate(challenge))
+                for authorization, challenge in challenges:
+                    tg.create_task(
+                        solver.validate_challenge(authorization.identifier, challenge, authorization.wildcard)
+                    )
         except* CouldNotCompleteChallenge as eg:
             raise eg.exceptions[0]
 
@@ -584,16 +618,18 @@ class AcmeClient:
             raise CouldNotCompleteChallenge(challenge)
         return acme.messages.ChallengeBody.from_json(data)
 
-    async def challenge_validate(self, challenge: acme.messages.ChallengeBody) -> None:
+    async def challenge_validate(self, challenge: acme.messages.ChallengeBody, response: ChallengeResponse) -> None:
         """Initiates the given challenge's validation.
 
         :param challenge: The challenge.
+        :param response: The challenge response
         :raises: :class:`CouldNotCompleteChallenge` If the challenge does not exist.
         """
         try:
-            await self._signed_request(None, challenge.uri, post_as_get=False)
-        except Exception:
-            raise CouldNotCompleteChallenge(challenge)
+            await self._signed_request(response, challenge.uri)
+        except Exception as e:
+            logger.exception("Failed to trigger validation for challenge %s", challenge.uri)
+            raise CouldNotCompleteChallenge(challenge) from e
 
     async def certificate_get(self, order: acme.messages.Order) -> str:
         """Downloads the given order's certificate.
@@ -670,6 +706,7 @@ class AcmeClient:
             if self._challenge_solvers.get(challenge_type):
                 raise ValueError(f"A challenge solver for type {challenge_type} is already registered")
             else:
+                challenge_solver._client = self
                 self._challenge_solvers[challenge_type] = challenge_solver
 
     async def _poll_until(
@@ -735,38 +772,35 @@ class AcmeClient:
         except KeyError:
             return await self._poll_until(fetch_nonce, predicate=lambda x: x is not None, delay=5.0)
 
-    def _wrap_in_jws(self, obj: josepy.JSONDeSerializable | None, nonce: str, url: str, post_as_get: bool) -> str:
+    def _wrap_in_jws(self, obj: josepy.JSONDeSerializable | None, nonce: str, url: str) -> str:
         """Wrap request data in a JWS.
 
         :param obj: The data to wrap (can be None for GET requests)
         :param nonce: The nonce to use
         :param url: The URL of the request
-        :param post_as_get: Whether to send data as a GET request
         :return: The JWS as a string
         """
-        if post_as_get:
-            jobj = obj.json_dumps(indent=2).encode() if obj else b""
+        if obj is not None:
+            payload = obj.json_dumps(indent=2).encode()
         else:
-            jobj = b"{}"
+            payload = b""
+
         kwargs: dict[str, str | bytes] = {"nonce": acme.jose.b64decode(nonce), "url": url}
         if self._account is not None:
             kwargs["kid"] = self._account["kid"]
-        return jws.JWS.sign(jobj, key=self._private_key, alg=self._alg, **kwargs).json_dumps(indent=2)
+        return jws.JWS.sign(payload, key=self._private_key, alg=self._alg, **kwargs).json_dumps(indent=2)
 
-    async def _signed_request(
-        self, obj: josepy.JSONDeSerializable | None, url: str, post_as_get: bool = True
-    ) -> tuple[ClientResponse, Any]:
+    async def _signed_request(self, obj: josepy.JSONDeSerializable | None, url: str) -> tuple[ClientResponse, Any]:
         """Make a signed request to the ACME server.
 
         :param obj: The data to send (can be None for GET requests)
         :param url: The URL of the request
-        :param post_as_get: Whether to send data as a GET request
         :return: A tuple containing the ClientResponse and the response data
         """
         tries: int = self.INVALID_NONCE_RETRIES
         while tries > 0:
             try:
-                payload: str = self._wrap_in_jws(obj, await self._get_nonce(), url, post_as_get)
+                payload: str = self._wrap_in_jws(obj, await self._get_nonce(), url)
                 return await self._make_request(payload, url)
             except acme.messages.Error as e:
                 if e.code == "badNonce" and tries > 1:

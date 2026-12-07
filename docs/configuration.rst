@@ -108,13 +108,13 @@ For a broker, the file might looks as follows:
         contact:
           phone: '555-1234'
           email: 'brokerclient@mybroker.com'
-        challenge_solver:
-          type: rfc2136
-          alg: hmac-sha512
-          keyid: tsig-update-key
-          secret: test
-          server: 127.0.0.1
-          dns_servers: ["127.1.2.3","127.2.3.4"]
+        challenge_solvers:
+          - type: rfc2136
+            alg: hmac-sha512
+            keyid: tsig-update-key
+            secret: test
+            server: 127.0.0.1
+            dns_servers: ["127.1.2.3","127.2.3.4"]
 
 
 .. autopydantic_settings:: acmetk.server.AcmeProxy.Config

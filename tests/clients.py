@@ -282,7 +282,7 @@ class acmetkClient(TestClient):
                 private_key=str(key_path),
                 contact={"email": email},
                 server_cert="",
-                challenge_solver={"type": "dummy"},
+                challenge_solvers=[{"type": "dummy"}],
             )
         )
 

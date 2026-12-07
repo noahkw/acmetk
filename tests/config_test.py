@@ -41,13 +41,13 @@ service:
     private_key: '/etc/acme_server/proxy_client_account.key'
     contact:
       email: 'acmetk@example.org'
-    challenge_solver:
-      type: rfc2136
-      alg: hmac-sha512
-      keyid: tsig-update-key
-      secret: test
-      server: 127.0.0.1
-      dns_servers: ["127.1.2.3","127.2.3.4"]
+    challenge_solvers:
+      - type: rfc2136
+        alg: hmac-sha512
+        keyid: tsig-update-key
+        secret: test
+        server: 127.0.0.1
+        dns_servers: ["127.1.2.3","127.2.3.4"]
 logging:
   version: 1
   formatters:
@@ -90,8 +90,8 @@ def test_config(config_obj):
     mgmt = service.mgmt
     assert isinstance(service.db, pydantic.PostgresDsn)
     assert service.challenge_validators == [Http01ChallengeValidator.Config(), TLSALPN01ChallengeValidator.Config()]
-    assert service.client.challenge_solver.type == "rfc2136"
-    solver: acmetk.plugins.rfc2136_solver.RFC2136Client.Config = service.client.challenge_solver
+    assert service.client.challenge_solvers[0].type == "rfc2136"
+    solver: acmetk.plugins.rfc2136_solver.RFC2136Client.Config = service.client.challenge_solvers[0]
     assert solver.dns_servers == ["127.1.2.3", "127.2.3.4"]
     assert (mgmt.authentication, mgmt.header, mgmt.group) == (True, "X-Acme-Proxy-Auth", "acme-manager")
 

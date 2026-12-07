@@ -87,7 +87,7 @@ class RelayService(TestService):
             client=acmetk.AcmeClient.Config(
                 private_key=str(config.private_key),
                 directory=f"http://{config.hostname}:{config.port}/ca/directory",
-                challenge_solver={"type": "dummy"},
+                challenge_solvers=[{"type": "dummy"}],
                 contact={"email": "acmetk@example.org"},
             ),
             challenge_validators=[DummyValidator.Config()],

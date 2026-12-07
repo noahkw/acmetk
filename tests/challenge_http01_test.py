@@ -8,7 +8,8 @@ from aiohttp import web
 from yarl import URL
 
 import acmetk.util
-from acmetk.client.challenge_solver import ChallengeSolver, ChallengeType
+from acmetk.client.challenge_solver import ChallengeSolver
+from acmetk.models import ChallengeType, IdentifierType
 from acmetk.server import AcmeCA
 from acmetk.server.challenge_validator import Http01ChallengeValidator
 
@@ -81,12 +82,14 @@ async def test_ourclient_http01(tmp_path_factory, unused_tcp_port_factory, http0
 
     class HTTP01Solver(ChallengeSolver):
         SUPPORTED_CHALLENGES = frozenset([ChallengeType.HTTP_01])
+        SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
 
         async def complete_challenge(
             self,
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ) -> None:
             kA = challenge.chall.key_authorization(key)
             token = challenge.chall.encode("token")
@@ -97,6 +100,7 @@ async def test_ourclient_http01(tmp_path_factory, unused_tcp_port_factory, http0
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ):
             token = challenge.chall.encode("token")
             del http01.sessions[token]
@@ -113,12 +117,14 @@ async def test_ourclient_http01(tmp_path_factory, unused_tcp_port_factory, http0
 
     class BadHTTP01Solver(ChallengeSolver):
         SUPPORTED_CHALLENGES = frozenset([ChallengeType.HTTP_01])
+        SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
 
         async def complete_challenge(
             self,
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ) -> None:
             token = challenge.chall.encode("token")
             http01.sessions[token] = "x"
@@ -128,6 +134,7 @@ async def test_ourclient_http01(tmp_path_factory, unused_tcp_port_factory, http0
             key: josepy.jwk.JWK,
             identifier: acme.messages.Identifier,
             challenge: acme.messages.ChallengeBody,
+            wildcard: bool,
         ):
             token = challenge.chall.encode("token")
             del http01.sessions[token]

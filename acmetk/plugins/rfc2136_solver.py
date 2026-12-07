@@ -12,6 +12,7 @@ import josepy.jwk
 
 from acmetk.client.challenge_solver import ChallengeSolver
 from acmetk.client.exceptions import CouldNotCompleteChallenge
+from acmetk.models import IdentifierType
 from acmetk.plugin_base import PluginRegistry
 from acmetk.util import DNS01ChallengeHelper
 
@@ -34,6 +35,8 @@ class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
     Management Environment) protocol. It uses RFC 2136 for dynamic DNS updates and
     is intended to work with DNS servers supporting the specified protocol.
     """
+
+    SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
 
     class Config(DNS01ChallengeHelper.Config, ChallengeSolver.Config):
         """
@@ -127,6 +130,7 @@ class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         name = challenge.chall.validation_domain_name(identifier.value)
         text = challenge.chall.validation(key)
@@ -158,6 +162,7 @@ class RFC2136Client(DNS01ChallengeHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         name = challenge.chall.validation_domain_name(identifier.value)
         text = challenge.chall.validation(key)

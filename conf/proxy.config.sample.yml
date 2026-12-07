@@ -29,14 +29,14 @@ service:
     private_key: '/etc/acme_server/proxy_client_account.key'
     contact:
       email: 'proxy@my-proxy.com'
-    challenge_solver:
-      type: infoblox
-      host: 'ipam.my-proxy.com'
-      username: 'infobloxuser'
-      password: 'infobloxpassw'
-      dns_servers:
-        - '8.8.8.8' # Google DNS
-        - '1.1.1.1' # Cloudflare DNS
+    challenge_solvers:
+      - type: infoblox
+        host: 'ipam.my-proxy.com'
+        username: 'infobloxuser'
+        password: 'infobloxpassw'
+        dns_servers:
+          - '8.8.8.8' # Google DNS
+          - '1.1.1.1' # Cloudflare DNS
 logging:
   version: 1
   formatters:

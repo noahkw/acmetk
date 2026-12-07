@@ -9,6 +9,7 @@ from pydantic import Field
 
 from acmetk.client.challenge_solver import ChallengeSolver
 from acmetk.client.exceptions import CouldNotCompleteChallenge
+from acmetk.models import IdentifierType
 from acmetk.plugin_base import PluginRegistry
 from acmetk.util import DNS01ChallengeHelper
 
@@ -31,6 +32,8 @@ class InfobloxClient(DNS01ChallengeHelper, ChallengeSolver):
     This challenge solver connects to an InfoBlox API to provision
     DNS TXT records in order to complete the ACME DNS-01 challenge type.
     """
+
+    SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
 
     DEFAULT_VIEWS: typing.ClassVar = ["Extern"]
     """The views to use if none are specified during initialization."""
@@ -121,6 +124,7 @@ class InfobloxClient(DNS01ChallengeHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         """Completes the given DNS-01 challenge.
 
@@ -131,6 +135,7 @@ class InfobloxClient(DNS01ChallengeHelper, ChallengeSolver):
         :param key: The client's account key.
         :param identifier: The identifier that is associated with the challenge.
         :param challenge: The challenge to be completed.
+        :param wildcard: identifier is a wildcard
         :raises: :class:`~acmetk.client.exceptions.CouldNotCompleteChallenge`
             If the challenge completion attempt failed.
         """
@@ -165,6 +170,7 @@ class InfobloxClient(DNS01ChallengeHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         """Performs cleanup for the given challenge.
 
@@ -173,6 +179,7 @@ class InfobloxClient(DNS01ChallengeHelper, ChallengeSolver):
         :param key: The client's account key.
         :param identifier: The identifier that is associated with the challenge.
         :param challenge: The challenge to clean up after.
+        :param wildcard: identifier is a wildcard
         """
         name = challenge.chall.validation_domain_name(identifier.value)
         text = challenge.chall.validation(key)

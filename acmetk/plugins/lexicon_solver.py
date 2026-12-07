@@ -13,6 +13,7 @@ from requests.exceptions import HTTPError, RequestException
 
 from acmetk.client.challenge_solver import ChallengeSolver
 from acmetk.client.exceptions import CouldNotCompleteChallenge
+from acmetk.models import IdentifierType
 from acmetk.plugin_base import PluginRegistry
 from acmetk.util import DNS01ChallengeHelper
 
@@ -33,6 +34,8 @@ except ImportError:
 
 @PluginRegistry.register_plugin("lexicon")
 class LexiconChallengeSolver(DNS01ChallengeHelper, ChallengeSolver):
+    SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])
+
     class Config(DNS01ChallengeHelper.Config, ChallengeSolver.Config):
         type: typing.Literal["lexicon"] = "lexicon"
         provider_name: str
@@ -152,6 +155,7 @@ class LexiconChallengeSolver(DNS01ChallengeHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         """Completes the given DNS-01 challenge.
 
@@ -162,6 +166,7 @@ class LexiconChallengeSolver(DNS01ChallengeHelper, ChallengeSolver):
         :param key: The client's account key.
         :param identifier: The identifier that is associated with the challenge.
         :param challenge: The challenge to be completed.
+        :param wildcard: identifier is a wildcard
         :raises: :class:`~acmetk.client.exceptions.CouldNotCompleteChallenge`
             If the challenge completion attempt failed.
         """
@@ -197,6 +202,7 @@ class LexiconChallengeSolver(DNS01ChallengeHelper, ChallengeSolver):
         key: josepy.jwk.JWK,
         identifier: acme.messages.Identifier,
         challenge: acme.messages.ChallengeBody,
+        wildcard: bool,
     ):
         """Performs cleanup for the given challenge.
 
@@ -205,6 +211,7 @@ class LexiconChallengeSolver(DNS01ChallengeHelper, ChallengeSolver):
         :param key: The client's account key.
         :param identifier: The identifier that is associated with the challenge.
         :param challenge: The challenge to clean up after.
+        :param wildcard: identifier is a wildcard
         """
 
         name = challenge.chall.validation_domain_name(identifier.value)

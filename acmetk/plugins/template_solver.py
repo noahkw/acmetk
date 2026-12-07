@@ -18,6 +18,7 @@ class TemplateSolver(ChallengeSolver):
     #     key: josepy.jwk.JWK,
     #     identifier: acme.messages.Identifier,
     #     challenge: acme.messages.ChallengeBody,
+    #     wildcard: bool,
     # ):
     #     pass
     #
@@ -27,5 +28,6 @@ class TemplateSolver(ChallengeSolver):
     #     key: josepy.jwk.JWK,
     #     identifier: acme.messages.Identifier,
     #     challenge: acme.messages.ChallengeBody,
+    #     wildcard: bool,
     # ):
     #     pass

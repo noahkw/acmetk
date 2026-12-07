@@ -470,7 +470,7 @@ class TestOurClient:
                 private_key=str(key_path),
                 contact={"email": email},
                 server_cert=self.config_sec.get("client", {}).get("server_cert", ""),
-                challenge_solver={"type": "dummy"},
+                challenge_solvers=[{"type": "dummy"}],
             )
         )
 
