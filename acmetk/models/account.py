@@ -81,6 +81,7 @@ class Account(Entity, Serializer):
         back_populates="account",
         lazy="noload",
         foreign_keys="Order.account_id",
+        order_by="Order._entity",
     )
     """List of orders (:class:`~acmetk.models.order.Order`) associated with the account."""
 

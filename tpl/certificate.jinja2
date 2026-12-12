@@ -19,13 +19,13 @@
 {%- endmacro -%}
 
 {%- macro PublicKey_(key) -%}
-{%- if key.__class__.__name__ == '_RSAPublicKey' %}
+{%- if key.__class__.__name__ == 'RSAPublicKey' %}
 Public Key Algorithm: RSA Public Key
     RSA Public-Key: ({{ key.key_size }} bit)
     Modulus:
 {{ IntBlob(key.public_numbers().n, 15, 8) }}
     Exponent: {{ key.public_numbers().e }} ({{ '0x{:x}'.format(key.public_numbers().e) }})
-{%- elif key.__class__.__name__ == '_EllipticCurvePublicKey' %}
+{%- elif key.__class__.__name__ == 'ECPublicKey' %}
 Public Key Algorithm: id-ecPublicKey
     Public-Key: ({{ key.key_size }} bit)
     pub:

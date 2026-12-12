@@ -1,7 +1,7 @@
 {% from "certificate.jinja2" import Name, PublicKey, Extensions, Blob with context %}
 
 {%- macro alginfo_of(public_key) -%}
-{%- set alg={'_RSAPublicKey':'RSA','_EllipticCurvePublicKey':'EC'}.get(public_key.__class__.__name__, public_key.__class__.__name__) %}
+{%- set alg={'RSAPublicKey':'RSA','ECPublicKey':'EC'}.get(public_key.__class__.__name__, public_key.__class__.__name__) %}
     {{ alg }}/{{ public_key.key_size }} bits
 {%- endmacro -%}
 
