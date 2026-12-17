@@ -290,7 +290,9 @@ class Database:
                 .options(
                     joinedload(models.Certificate.order).options(
                         joinedload(models.Order.account),
-                        joinedload(models.Order.identifiers),
+                        joinedload(models.Order.identifiers).options(
+                            joinedload(models.Identifier.authorization),
+                        ),
                     ),
                     joinedload(models.Certificate.replaced_by),
                 )

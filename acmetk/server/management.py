@@ -288,7 +288,7 @@ class AcmeManagementMixin(ServiceBase):
                 .options(
                     defer(Order.csr),
                     selectinload(Order.account).options(defer(Account.key)),
-                    selectinload(Order.identifiers),
+                    selectinload(Order.identifiers).selectinload(Identifier.authorization),
                     selectinload(Order.changes).options(
                         defer(Change.data),
                     ),
@@ -376,7 +376,7 @@ class AcmeManagementMixin(ServiceBase):
                     selectinload(Certificate.changes).options(defer(Change.data)),
                     selectinload(Certificate.order).options(
                         defer(Order.csr),
-                        selectinload(Order.identifiers),
+                        selectinload(Order.identifiers).selectinload(Identifier.authorization),
                         selectinload(Order.account).options(defer(Account.key)),
                     ),
                 )

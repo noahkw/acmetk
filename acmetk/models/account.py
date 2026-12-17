@@ -117,7 +117,7 @@ class Account(Entity, Serializer):
             if identifier.authorization.is_valid(expired=True)
         ]
 
-        return {identifier.value.lower() if lower else identifier.value for identifier in identifiers}
+        return {i.raw_value.lower() if lower else i.raw_value for i in identifiers}
 
     def validate_cert(self, cert: "cryptography.x509.Certificate") -> bool:
         """Validates whether the account holds authorizations for all names present in the certificate.

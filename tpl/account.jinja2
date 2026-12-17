@@ -71,8 +71,8 @@
     <td>{{ order_url(o) }}</td>
     <td>{{ o.status.name }}</td>
     <td>
-{% for i in o.identifiers|sort(attribute='value') %}
-    <a href="{{ url_for('mgmt-order', order=o.order_id|string) }}#{{ i.authorization.authorization_id }}">{{ i.value }}</a>
+{% for i in o.identifiers|sort(attribute='raw_value') %}
+    <a href="{{ url_for('mgmt-order', order=o.order_id|string) }}#{{ i.authorization.authorization_id }}">{{ i.raw_value }}</a>
 {% endfor %}
     </td>
     <td>

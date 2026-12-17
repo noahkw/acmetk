@@ -179,9 +179,9 @@ class Authorization(Entity, Serializer):
         optional authorizations "wildcard" field MUST be present with a value
         of true.
         """
-        if self.wildcard:
-            labels = d["identifier"]["value"].split(".")
-            d["identifier"]["value"] = ".".join(labels[1:])
+        #        if self.wildcard:
+        #            labels = d["identifier"]["value"].split(".")
+        #            d["identifier"]["value"] = ".".join(labels[1:])
 
         return d
 
@@ -198,9 +198,13 @@ class Authorization(Entity, Serializer):
         :param identifier: The identifier that the authorization will be associated with.
         :return: The constructed authorization.
         """
+
+        if wildcard := identifier.value.startswith("*."):
+            identifier.value = identifier.value[2:]
+
         return cls(
             status=AuthorizationStatus.PENDING,
-            wildcard=identifier.value.startswith("*"),
+            wildcard=wildcard,
             expires=datetime.now(UTC) + timedelta(days=7),
         )
 

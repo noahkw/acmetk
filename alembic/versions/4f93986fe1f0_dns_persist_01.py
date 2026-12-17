@@ -39,6 +39,11 @@ def upgrade():
         affected_columns=[TableReference(table_schema="public", table_name="challenges", column_name="type")],
         enum_values_to_rename=[],
     )
+
+    op.execute(
+        "UPDATE identifiers SET value = substr(value, 3) WHERE value LIKE '*.%'"
+        " AND identifier_id IN (SELECT identifier_id FROM authorizations WHERE wildcard)"
+    )
     # ### end Alembic commands ###
 
 
@@ -60,5 +65,10 @@ def downgrade():
         ],
         affected_columns=[TableReference(table_schema="public", table_name="challenges", column_name="type")],
         enum_values_to_rename=[],
+    )
+
+    op.execute(
+        "UPDATE identifiers SET value = '*.' || value WHERE value NOT LIKE '*.%'"
+        " AND identifier_id IN (SELECT identifier_id FROM authorizations WHERE wildcard)"
     )
     # ### end Alembic commands ###

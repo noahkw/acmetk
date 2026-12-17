@@ -80,6 +80,12 @@ class Identifier(Entity, Serializer):
     )
     """The :class:`~acmetk.models.authorization.Authorization` associated with the identifier."""
 
+    @property
+    def raw_value(self):
+        if self.authorization.wildcard:
+            return f"*.{self.value}"
+        return self.value
+
     @classmethod
     def from_obj(cls, obj: acme.messages.Identifier) -> "Identifier":
         """A factory that constructs a new :class:`Identifier` from a message object.

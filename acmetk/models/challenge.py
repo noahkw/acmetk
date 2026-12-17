@@ -73,6 +73,11 @@ ChallengeValidationMethod: dict["IdentifierType", frozenset[ChallengeType]] = {
 https://www.iana.org/assignments/acme/acme.xhtml#acme-validation-methods
 """
 
+WildcardValidationMethod: dict[bool, frozenset["ChallengeType"]] = {
+    True: frozenset([ChallengeType.DNS_01, ChallengeType.DNS_PERSIST_01]),
+    False: ChallengeValidationMethod[IdentifierType.DNS],
+}
+
 
 class Challenge(Entity, Serializer):
     """Database model for ACME challenge objects.
@@ -133,20 +138,21 @@ class Challenge(Entity, Serializer):
 
     @classmethod
     def create_types(
-        cls,
-        identifiertype: "IdentifierType",
-        supported_types: typing.Iterable[ChallengeType],
+        cls, identifiertype: "IdentifierType", supported_types: typing.Iterable[ChallengeType], wildcard: bool
     ) -> list["Challenge"]:
         """Returns new pending challenges of the given types.
 
         :param identifiertype: the type of the identifier
         :param supported_types: The types of challenges to be created.
+        :param wildcard: bool
         :return: The created challenges.
         """
 
         return [
             cls(type=type_, status=ChallengeStatus.PENDING)
-            for type_ in set(supported_types) & ChallengeValidationMethod[identifiertype]
+            for type_ in set(supported_types)
+            & ChallengeValidationMethod[identifiertype]
+            & WildcardValidationMethod[wildcard]
         ]
 
     async def validate(

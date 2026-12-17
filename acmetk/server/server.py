@@ -919,7 +919,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
                     )
 
                 if not (
-                    {(i.type.value, i.value) for i in repl.order.identifiers}
+                    {(i.type.value, i.raw_value) for i in repl.order.identifiers}
                     & {(i.typ.name, i.value) for i in obj.identifiers}
                 ):
                     """that they share at least one identifier,"""

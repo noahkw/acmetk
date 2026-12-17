@@ -166,9 +166,8 @@ class Order(Entity, Serializer):
         :param cert: The CSR to validate.
         :return: *True* iff the set of names in the CSR equals the order's set of identifiers.
         """
-        identifiers = {identifier.value.lower() for identifier in self.identifiers}
 
-        return identifiers == names_of(csr, lower=True)
+        return {i.raw_value.lower() for i in self.identifiers} == names_of(csr, lower=True)
 
     async def validate(self) -> OrderStatus:
         """Validates the order.
@@ -200,7 +199,13 @@ class Order(Entity, Serializer):
 
     def serialize(self, request: aiohttp.web.Request | None = None) -> dict:
         d = super().serialize(request)
-        d["identifiers"] = super().serialize_list(self.identifiers)
+        d["identifiers"] = [
+            {
+                **i.serialize(request),
+                "value": i.raw_value,
+            }
+            for i in self.identifiers
+        ]
 
         # Section on which authorizations to include:
         # https://tools.ietf.org/html/rfc8555#section-7.1.3
@@ -255,7 +260,9 @@ class Order(Entity, Serializer):
 
         for identifier in identifiers:
             identifier.authorization = Authorization.for_identifier(identifier)
-            identifier.authorization.challenges = Challenge.create_types(identifier.type, challenge_types)
+            identifier.authorization.challenges = Challenge.create_types(
+                identifier.type, challenge_types, identifier.authorization.wildcard
+            )
 
         order = Order(
             expires=datetime.now(UTC) + timedelta(days=7),
