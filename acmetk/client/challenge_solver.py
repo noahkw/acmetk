@@ -102,7 +102,7 @@ class ChallengeSolver(abc.ABC):
 class DummySolver(ChallengeSolver):
     """Dummy challenge solver that does not actually complete any challenges."""
 
-    SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_01, ChallengeType.HTTP_01])
+    SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_01, ChallengeType.HTTP_01, ChallengeType.DNS_PERSIST_01])
     """The types of challenges that the solver supports."""
 
     SUPPORTED_IDENTIFIERS = frozenset([IdentifierType.DNS])

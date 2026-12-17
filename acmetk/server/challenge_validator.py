@@ -21,8 +21,8 @@ from cryptography import x509
 from pydantic import Field
 
 from acmetk.dnshelper import DNSHelper
-from acmetk.models import Challenge, ChallengeType
-from acmetk.models.messages import TLSALPN01Response
+from acmetk.models import Challenge, ChallengeType, IdentifierType
+from acmetk.models.messages import DNSPERSIST01Response, TLSALPN01Response
 from acmetk.plugin_base import PluginRegistry
 
 logger = logging.getLogger(__name__)
@@ -280,6 +280,106 @@ class DNS01ChallengeValidator(DNSHelper, ChallengeValidator):
             )
 
 
+@PluginRegistry.register_plugin("dnspersist01")
+class DNSPERSIST01ChallengeValidator(DNSHelper, ChallengeValidator):
+    SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_PERSIST_01])
+    """The types of challenges that the validator supports."""
+
+    class Config(ChallengeValidator.Config, DNSHelper.Config):
+        type: typing.Literal["dnspersist01"] = "dnspersist01"
+        issuerDomainNames: list[str]
+
+    _c: Config
+
+    def __init__(self, cfg: "DNSPERSIST01ChallengeValidator.Config") -> None:
+        super().__init__(cfg=cfg, helper=cfg)
+
+    async def validate_challenge(
+        self, challenge: Challenge, response: DNSPERSIST01Response, request: aiohttp.web.Request | None = None
+    ):
+        """Validates the given challenge.
+
+        This method takes a challenge of :class:`ChallengeType` *DNS_01*
+        and validates according to it.
+
+        :param request:
+        :param challenge: The challenge to be validated
+        :param response: The validation response
+        :raises: :class:`CouldNotValidateChallenge` If the validation failed
+        """
+        assert request
+        identifier = challenge.authorization.identifier
+        domain_name = identifier.value
+
+        logger.debug(
+            "Validating %s challenge %s for identifier %s",
+            challenge.type,
+            challenge.challenge_id,
+            domain_name,
+        )
+        from acmetk.server import AcmeServerBase
+        from acmetk.util import thumbprint, url_for
+
+        persist = request.app[AcmeServerBase.ServerKey].persist
+
+        account_URL = url_for(request, "accounts", account_id=str(challenge.account_of.account_id))
+        key = thumbprint(challenge.account_of.key)
+
+        match identifier.type:
+            case IdentifierType.DNS:
+                if challenge.authorization.wildcard:
+                    assert not domain_name.startswith("*.")
+                #                    domain_name = domain_name[2:]
+
+                if response.ancestorDomain is not None:
+                    try:
+                        domain = dns.name.from_text(response.ancestorDomain)
+                    except (TypeError, dns.exception.DNSException) as e:
+                        raise CouldNotValidateChallenge(code="malformed", detail=f"ancestorDomain: {e}") from e
+                    # "" parses as the root, which is an ancestor of everything
+                    if (
+                        domain == dns.name.root
+                        or domain == (oth := dns.name.from_text(domain_name))
+                        or not domain.is_superdomain(oth)
+                    ):
+                        raise CouldNotValidateChallenge(
+                            code="malformed",
+                            detail=f"ancestorDomain '{domain.to_text(omit_final_dot=True)}' is not an ancestor of '{domain_name}'.",
+                        )
+                else:
+                    domain = dns.name.from_text(domain_name)
+                domain = dns.name.from_text("_validation-persist", origin=domain)
+            case IdentifierType.IP:
+                if response.ancestorDomain is not None:
+                    raise CouldNotValidateChallenge(
+                        code="malformed",
+                        detail="ancestorDomain is not valid for IP records.",
+                    )
+                domain_name = ipaddress.ip_address(domain_name).reverse_pointer
+                domain = dns.name.from_text(domain_name)
+                domain = dns.name.from_text("_ip-validation-persist", origin=domain)
+            case _:
+                raise ValueError(challenge.authorization.identifier.type)
+
+        from acmetk.dnshelper import PersistDigest, PersistRecord, Resolver, TXTRecord
+
+        try:
+            records: list[dict[Resolver, TXTRecord]] = await self._query_dnspersist01_records([domain])
+        except* dns.exception.DNSException as eg:
+            raise CouldNotValidateChallenge(code="dns", detail=f"DNS query for {domain} failed.") from eg
+        txtrecords: dict[str, list[PersistRecord]] = await self._process_dnspersist01_records(records)
+
+        pd = PersistDigest(domain_name, key, account_URL)
+        r = self._validate_dnspersist01_records(
+            identifier.type, domain_name, pd, persist.issuerDomainNames, challenge.authorization.wildcard, txtrecords
+        )
+        if r is None:
+            raise CouldNotValidateChallenge(code="incorrectResponse", detail="No valid records identified.")
+        if r.persistUntil is not None:
+            # the authorization must not outlive the record it was validated with
+            challenge.authorization.expires = min(challenge.authorization.expires, r.persistUntil)
+
+
 @PluginRegistry.register_plugin("requestipdns")
 class RequestIPDNSChallengeValidator(ChallengeValidator):
     """Validator for the Request IP DNS challenge.
@@ -371,11 +471,14 @@ class RequestIPDNSChallengeValidator(ChallengeValidator):
 class DummyValidator(ChallengeValidator):
     """Does not do any validation and reports every challenge as valid."""
 
-    SUPPORTED_CHALLENGES = frozenset([ChallengeType.DNS_01, ChallengeType.HTTP_01, ChallengeType.TLS_ALPN_01])
+    SUPPORTED_CHALLENGES = frozenset(
+        [ChallengeType.DNS_01, ChallengeType.HTTP_01, ChallengeType.TLS_ALPN_01, ChallengeType.DNS_PERSIST_01]
+    )
     """The types of challenges that the validator supports."""
 
     class Config(ChallengeValidator.Config):
         type: typing.Literal["dummy"] = "dummy"
+        issuerDomainNames: list[str] = Field(default_factory=lambda: ["nodefault"])
 
     _c: Config
 

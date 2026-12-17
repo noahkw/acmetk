@@ -25,6 +25,7 @@ from acmetk.plugin_base import PluginRegistry
 # sphinx looses all docstrings for the file when looking up the solvers from the plugin registry dynamically
 from acmetk.plugins.infoblox_solver import InfobloxClient
 from acmetk.plugins.lexicon_solver import LexiconChallengeSolver
+from acmetk.plugins.persist_solver import DNSPersistClient
 from acmetk.plugins.rfc2136_solver import RFC2136Client
 from acmetk.version import __version__
 
@@ -78,7 +79,8 @@ SolverConfig = typing.Annotated[
     DummySolver.Config
     | InfobloxClient.Config
     | RFC2136Client.Config
-    | LexiconChallengeSolver.Config,
+    | LexiconChallengeSolver.Config
+    | DNSPersistClient.Config,
     Discriminator("type"),
 ]
 

@@ -44,6 +44,7 @@ from acmetk.models import messages
 from acmetk.plugin_base import PluginRegistry
 from acmetk.server import ChallengeValidator
 from acmetk.server.base import ServiceBase
+from acmetk.server.challenge_validator import DNSPERSIST01ChallengeValidator
 from acmetk.server.external_account_binding import AcmeEABMixin
 from acmetk.server.management import AcmeManagementMixin
 from acmetk.server.metrics import PrometheusMetricsMixin
@@ -102,6 +103,10 @@ class ConfigRetryAfter(BaseSettings):
     order: int = 7
 
 
+class ConfigPersist(abc.ABC):
+    issuerDomainNames: list[str]
+
+
 from pydantic import Discriminator
 
 from acmetk.server.challenge_validator import (
@@ -117,6 +122,7 @@ ValidatorConfig = typing.Annotated[
     | Http01ChallengeValidator.Config
     | TLSALPN01ChallengeValidator.Config
     | DNS01ChallengeValidator.Config
+    | DNSPERSIST01ChallengeValidator.Config
     | RequestIPDNSChallengeValidator.Config,
     Discriminator("type"),
 ]
@@ -442,6 +448,10 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
     def _supported_challenges(self):
         return self._challenge_validators.keys()
 
+    @property
+    def persist(self) -> ConfigPersist:
+        raise NotImplementedError()
+
     def _response(self, request: web.Request, data=None, text=None, *args, **kwargs) -> web.Response:
         if data and text:
             raise ValueError("only one of data, text, or body should be specified")
@@ -724,9 +734,16 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
                 "profiles": {
                     "classic": "https://datatracker.ietf.org/doc/draft-aaron-acme-profiles/",
                     "shortlived": "https://letsencrypt.org/2025/01/16/6-day-and-ip-certs/",
-                }
+                },
             },
         }
+
+        if (p := self.persist) is not None:
+            directory["meta"].update(
+                {
+                    "issuerDomainNames": p.issuerDomainNames,
+                }
+            )
 
         if self._tos_url:
             directory["meta"]["termsOfService"] = self._tos_url
@@ -1534,6 +1551,12 @@ class AcmeCA(AcmeServerBase):
         with open(cfg.private_key, "rb") as pem:
             self._private_key = serialization.load_pem_private_key(pem.read(), None)
 
+    @property
+    def persist(self) -> ConfigPersist:
+        if (dp := self._challenge_validators.get("dns-persist-01")) is None:
+            return None
+        return dp._c
+
     async def handle_order_finalize(self, request: web.Request, account_id: str, order_id: str):
         """Method that handles the actual finalization of an order.
 
@@ -1611,6 +1634,12 @@ class AcmeRelayBase(AcmeServerBase):
     async def on_shutdown(self, app: web.Application):
         await super().on_shutdown(app)
         await self._client.close()
+
+    @property
+    def persist(self) -> ConfigPersist:
+        if (dp := self._challenge_validators.get("dns-persist-01")) is None:
+            return None
+        return dp._c
 
     async def directory(self, request: web.Request) -> web.Response:
         directory = self._directory_data(request)

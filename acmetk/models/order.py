@@ -179,7 +179,7 @@ class Order(Entity, Serializer):
         :param session: The open database session.
         :return: The order's status after validation.
         """
-        if self.status != OrderStatus.PENDING:
+        if self.status not in (OrderStatus.PENDING, OrderStatus.READY):
             return self.status
 
         if datetime.now(UTC) > self.expires:
@@ -187,7 +187,8 @@ class Order(Entity, Serializer):
             return self.status
 
         for identifier in self.identifiers:
-            if identifier.authorization.status == AuthorizationStatus.INVALID:
+            # also re-checked once ready: an authorization may expire (e.g. persistUntil) before finalize
+            if identifier.authorization.status == AuthorizationStatus.INVALID or identifier.authorization.is_expired():
                 self.status = OrderStatus.INVALID
                 break
             if not identifier.authorization.is_valid():

@@ -90,7 +90,7 @@ class RelayService(TestService):
                 challenge_solvers=[{"type": "dummy"}],
                 contact={"email": "acmetk@example.org"},
             ),
-            challenge_validators=[DummyValidator.Config()],
+            challenge_validators=[DummyValidator.Config(issuerDomainNames=["authority.example"])],
             db=db.format(database="acme-broker"),
             metrics=PrometheusMetricsMixin.Config(enable=True),
         )

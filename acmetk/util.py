@@ -10,6 +10,7 @@ from pathlib import Path
 from time import perf_counter
 
 import aiohttp.web
+import josepy.jwk
 import yarl
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -251,6 +252,10 @@ class base64url:
     def decode(data: bytes) -> bytes:
         pad = b"=" * (4 - (len(data) % 4))
         return base64.urlsafe_b64decode(data + pad)
+
+
+def thumbprint(key: josepy.jwk.JWK) -> str:
+    return base64url.encode(key.thumbprint()).decode()
 
 
 class CertID:
