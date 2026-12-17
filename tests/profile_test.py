@@ -25,7 +25,7 @@ async def test_ourclient_profile(tmp_path_factory, service):
     cipher, length = "RSA", 4096
     name = "acmetk"
 
-    service.ca.register_challenge_validator(DummyValidator())
+    service.ca.register_challenge_validator(DummyValidator(DummyValidator.Config()))
 
     directory: str = URL(next(iter(service.runner.sites)).name).with_path("directory")
     tmpdir = tmp_path_factory.mktemp(name)

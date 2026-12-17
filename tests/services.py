@@ -41,6 +41,9 @@ class TestService:
         return URL(next(iter(self.runner.sites)).name).with_path("directory")
 
 
+from acmetk.server.challenge_validator import DummyValidator
+
+
 class CAService(TestService):
     ca: AcmeServerBase
 
@@ -87,7 +90,7 @@ class RelayService(TestService):
                 challenge_solver={"type": "dummy"},
                 contact={"email": "acmetk@example.org"},
             ),
-            challenge_validators=["dummy"],
+            challenge_validators=[DummyValidator.Config()],
             db=db.format(database="acme-broker"),
             metrics=PrometheusMetricsMixin.Config(enable=True),
         )

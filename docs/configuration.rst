@@ -29,7 +29,8 @@ An ACME CA configuration file might look as follows:
       db: 'postgresql+asyncpg://user:password@host:5432/db'
       cert: '/app/certs/root.crt'
       private_key: '/app/certs/root.key'
-      challenge_validator: 'requestipdns'
+      challenge_validators:
+         - type: requestipdns
       rsa_min_keysize: 2048
       ec_min_keysize: 256
       tos_url: 'https://my-ca.com/tos'

@@ -22,6 +22,7 @@ import aiohttp_jinja2
 import josepy
 import pydantic
 import yarl
+from acme.challenges import ChallengeResponse
 from aiohttp import web
 from aiohttp.helpers import sentinel
 from aiohttp.web_middlewares import middleware
@@ -99,6 +100,26 @@ async def on_cleanup(app: web.Application):
 class ConfigRetryAfter(BaseSettings):
     authz: int = 3
     order: int = 7
+
+
+from pydantic import Discriminator
+
+from acmetk.server.challenge_validator import (
+    DNS01ChallengeValidator,
+    DummyValidator,
+    Http01ChallengeValidator,
+    RequestIPDNSChallengeValidator,
+    TLSALPN01ChallengeValidator,
+)
+
+ValidatorConfig = typing.Annotated[
+    DummyValidator.Config
+    | Http01ChallengeValidator.Config
+    | TLSALPN01ChallengeValidator.Config
+    | DNS01ChallengeValidator.Config
+    | RequestIPDNSChallengeValidator.Config,
+    Discriminator("type"),
+]
 
 
 class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, ServiceBase, abc.ABC):
@@ -187,9 +208,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         """
         allow wildcard certificates
         """
-        challenge_validators: list[typing.Literal["dns01", "http01", "tlsalpn01", "requestipdns", "dummy"]] = Field(
-            default_factory=list
-        )
+        challenge_validators: list[ValidatorConfig] = Field(default_factory=list)
         """
         list of challenge validators to use for validation
         """
@@ -309,7 +328,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         self._challenge_validators: dict[str, ChallengeValidator] = {}
 
         self.register_challenge_validators(
-            [ChallengeValidatorRegistry.get_plugin(name)() for name in cfg.challenge_validators]
+            [ChallengeValidatorRegistry.get_plugin(cv.type)(cv) for cv in cfg.challenge_validators]
         )
 
     async def on_startup(self, app: web.Application):
@@ -994,17 +1013,38 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         :return: The challenge object.
         """
 
-        validate_challenge = True
+        validate_challenge = False
         async with self._session(request) as session:
             _jws, account = await self._verify_request(request, session)
-            challenge_id = request.match_info["id"]
 
-            challenge = await self._db.get_challenge(session, account.account_id, challenge_id)
+            challenge_id = request.match_info["id"]
+            challenge: models.challenge.Challenge = await self._db.get_challenge(
+                session, account.account_id, challenge_id
+            )
             if not challenge:
                 raise web.HTTPNotFound
 
-            if challenge.status == models.ChallengeStatus.PENDING:
-                challenge.status = models.ChallengeStatus.PROCESSING
+            if len(_jws.payload):
+                """POST - validation request"""
+
+                from acme.challenges import ChallengeResponse
+
+                response: ChallengeResponse
+                cls = ChallengeResponse.TYPES.get(challenge.type)
+                try:
+                    if not isinstance(payload := json.loads(_jws.payload), dict):
+                        raise TypeError("payload must be a JSON object")
+                    if cls is None or issubclass(cls, acme.challenges.KeyAuthorizationChallengeResponse):
+                        # all responses from acme.challenges inheriting from keyAuthorization
+                        # would required keyAuthorization property
+                        response = ChallengeResponse()
+                    else:
+                        response = cls.from_json(cls.fields_from_json(payload))
+                except (TypeError, ValueError, josepy.errors.DeserializationError) as e:
+                    raise acme.messages.Error.with_code("malformed", detail=str(e)) from e
+                if challenge.status == models.ChallengeStatus.PENDING:
+                    challenge.status = models.ChallengeStatus.PROCESSING
+                    validate_challenge = True
             else:
                 validate_challenge = False
 
@@ -1014,7 +1054,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
             await session.commit()
 
         if validate_challenge:
-            asyncio.ensure_future(self._handle_challenge_validate(request, account_id, challenge_id))
+            asyncio.ensure_future(self._handle_challenge_validate(request, account_id, challenge_id, response))
         return self._response(request, serialized, links=[f'<{authz_url}>; rel="up"'])
 
     @routes.post("/revoke-cert", name="revoke-cert")
@@ -1211,12 +1251,14 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
         :return: The certificate's full chain in PEM format.
         """
 
-    async def _handle_challenge_validate(self, request: web.Request, account_id, challenge_id) -> None:
+    async def _handle_challenge_validate(
+        self, request: web.Request, account_id, challenge_id, payload: ChallengeResponse | None
+    ) -> None:
         logger.debug("Validating challenge %s", challenge_id)
 
         async with self._session(request) as session:
             challenge = await self._db.get_challenge(session, account_id, challenge_id)
-
+            assert challenge
             """We want the reverse proxy application to always be able to issue certificates for itself inside the
             Docker container.
             Challenge validation would likely fail in that case. In the RequestIPDNS challenge for example,
@@ -1226,7 +1268,7 @@ class AcmeServerBase(PrometheusMetricsMixin, AcmeEABMixin, AcmeManagementMixin, 
             available within the Docker container.
             """
             validator = self._challenge_validators[challenge.type]
-            await challenge.validate(session, request, validator)
+            await challenge.validate(session, request, validator, payload)
 
             await session.commit()
 
@@ -1480,6 +1522,8 @@ class AcmeCA(AcmeServerBase):
         """
         The private key of the CA.
         """
+
+    _c: Config
 
     def __init__(self, cfg: Config):
         super().__init__(cfg=cfg)
