@@ -52,7 +52,7 @@ def versioned_session(session):
         now = datetime.datetime.now(datetime.UTC)
         for obj in session.dirty.union(session.new).union(session.deleted):
             if not hasattr(obj, "__diff__"):
-                return
+                continue
             diff = []
 
             def change(op, path, value):
@@ -87,10 +87,12 @@ def versioned_session(session):
                         diff.append(change("add", i, value(history.added[-1])))
 
             if len(diff) > 0:
-                obj.changes.append(
+                # add via the many-to-one side - obj.changes is not loaded (lazy="raise_on_sql")
+                session.add(
                     models.Change(
+                        entity=obj,
                         timestamp=now,
-                        remote_host=str(session.info.get("remote_host")),
+                        remote_host=str(rh) if (rh := session.info.get("remote_host")) is not None else None,
                         data=diff,
                     )
                 )

@@ -103,6 +103,7 @@ line-length = 120
 filterwarnings = [
     "ignore:.* in pyOpenSSL is deprecated.:DeprecationWarning",
     "ignore:Changing state of started or joined application is deprecated:DeprecationWarning",
+    "error::sqlalchemy.exc.SADeprecationWarning",
 ]
 
 asyncio_mode = "strict"

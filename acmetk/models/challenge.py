@@ -103,7 +103,7 @@ class Challenge(Entity, Serializer):
     authorization = relationship(
         "Authorization",
         back_populates="challenges",
-        lazy="noload",
+        lazy="raise_on_sql",
         foreign_keys=authorization_id,
     )
     """The :class:`~acmetk.models.authorization.Authorization` associated with the challenge."""

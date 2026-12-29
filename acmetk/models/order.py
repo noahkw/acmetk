@@ -88,7 +88,7 @@ class Order(Entity, Serializer):
     identifiers = relationship(
         "Identifier",
         cascade="all, delete",
-        lazy="noload",
+        lazy="raise_on_sql",
         foreign_keys="Identifier.order_id",
     )
     """List of identifiers (:class:`~acmetk.models.identifier.Identifier`) associated with the order."""
@@ -102,14 +102,14 @@ class Order(Entity, Serializer):
         nullable=False,
         index=True,
     )
-    account = relationship("Account", back_populates="orders", lazy="noload", foreign_keys=account_id)
+    account = relationship("Account", back_populates="orders", lazy="raise_on_sql", foreign_keys=account_id)
     """The :class:`~acmetk.models.account.Account` that created the order."""
     certificate = relationship(
         "Certificate",
         uselist=False,
         single_parent=True,
         back_populates="order",
-        lazy="noload",
+        lazy="raise_on_sql",
         foreign_keys="Certificate.order_id",
     )
     """The :class:`~acmetk.models.certificate.Certificate` that was generated as a result of the order."""
@@ -127,7 +127,7 @@ class Order(Entity, Serializer):
     replaced_obj = relationship(
         "Certificate",
         cascade="none",
-        lazy="noload",
+        lazy="raise_on_sql",
         uselist=False,
         back_populates="replaced_by",
         single_parent=True,

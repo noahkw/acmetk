@@ -79,7 +79,7 @@ class Account(Entity, Serializer):
         "Order",
         cascade="all, delete",
         back_populates="account",
-        lazy="noload",
+        lazy="raise_on_sql",
         foreign_keys="Order.account_id",
         order_by="Order._entity",
     )

@@ -73,7 +73,7 @@ class Identifier(Entity, Serializer):
     authorization = relationship(
         "Authorization",
         cascade="all, delete",
-        lazy="noload",
+        lazy="raise_on_sql",
         uselist=False,
         single_parent=True,
         foreign_keys="Authorization.identifier_id",

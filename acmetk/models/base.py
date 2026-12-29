@@ -47,7 +47,7 @@ class Entity(Base):
 
     entity = Column(Integer, primary_key=True, index=True)
     identity = Column(String(50), index=True)
-    changes = relationship("Change", backref="entity", lazy="noload")
+    changes = relationship("Change", backref="entity", lazy="raise_on_sql")
 
     __mapper_args__: typing.ClassVar = {"polymorphic_identity": "entity", "polymorphic_on": identity}
 
